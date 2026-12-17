@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useState, type FormEvent } from 'react';
-import { LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Input';
 import { ApiError } from '@/lib/api';
@@ -12,6 +11,9 @@ type Mode = 'login' | 'register' | 'bootstrap';
 type AuthFeedback = { kind: 'api'; code: string } | { kind: 'key'; key: LocaleKey };
 const AuthUserContext = createContext<string | null>(null);
 export const useAuthUserId = () => useContext(AuthUserContext);
+type AuthControls = { login: string; locale: Locale; changeLocale: (locale: Locale) => void; logout: () => Promise<void> };
+const AuthControlsContext = createContext<AuthControls | null>(null);
+export const useAuthControls = () => useContext(AuthControlsContext);
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<SessionState | null>(null);
@@ -118,7 +120,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (loading) return <div className="grid min-h-screen place-items-center text-sm text-ink-dim">{translate(locale, 'connecting')}</div>;
   if (session?.authenticated && session.user) {
     if (session.user.must_change_credentials) return <AuthCard mode="bootstrap" locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
-    return <AuthUserContext.Provider value={session.user.id}>{children}<div className="fixed right-3 top-2 z-50 flex max-w-[calc(100vw-1rem)] items-center gap-2 rounded border border-hairline bg-surface px-2 py-1 text-xs text-ink-dim max-[420px]:bottom-2 max-[420px]:right-2 max-[420px]:top-auto max-[420px]:gap-1.5"><button className="shrink-0 px-1 hover:text-ink" onClick={() => changeLocale(locale === 'ru' ? 'en' : 'ru')} aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'}>{locale.toUpperCase()}</button><span className="max-w-32 truncate max-[420px]:max-w-20">{session.user.login}</span><Button size="xs" className="shrink-0" onClick={logout}><LogOut />{translate(locale, 'signOut')}</Button></div></AuthUserContext.Provider>;
+    return <AuthUserContext.Provider value={session.user.id}><AuthControlsContext.Provider value={{ login: session.user.login, locale, changeLocale, logout }}>{children}</AuthControlsContext.Provider></AuthUserContext.Provider>;
   }
   if (hasActiveShareToken() && !isShareLoginRequired()) return <>{children}</>;
   return <AuthCard mode={mode === 'bootstrap' ? 'login' : mode} locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;

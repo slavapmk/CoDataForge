@@ -92,8 +92,8 @@ export function StorageSection() {
         />
       </div>
 
-      <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-        <div className="min-w-0">
+      <div className="flex flex-col items-stretch gap-3 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1">
           <div className="text-sm text-ink">{t('persistence')}</div>
           <p className="text-[13px] text-ink-dim">
             {t('persistenceHelp')}
@@ -107,12 +107,12 @@ export function StorageSection() {
             {t('persistent')}
           </Badge>
         ) : (
-          <div className="flex shrink-0 items-center gap-2">
-            <Badge tone="warn">
+          <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+            <Badge tone="warn" className="max-w-full whitespace-normal">
               <TriangleAlert className="size-3 shrink-0" />
               {t('evictable')}
             </Badge>
-            <Button onClick={() => void handleRequestPersistence()} disabled={requesting}>
+            <Button className="whitespace-normal" onClick={() => void handleRequestPersistence()} disabled={requesting}>
               {t('requestPersistence')}
             </Button>
           </div>

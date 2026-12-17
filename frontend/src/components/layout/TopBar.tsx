@@ -17,6 +17,8 @@ import { fmtNum } from '@/lib/utils';
 import type { Project } from '@/engine/types';
 import { preferredLocale } from '@/lib/locale';
 import { authApi } from '@/lib/auth';
+import { useAuthControls } from '@/components/auth/AuthGate';
+import { AuthUserMenu } from '@/components/auth/AuthUserMenu';
 
 /** True on macOS, where the palette shortcut renders as ⌘ instead of Ctrl. */
 function isMacPlatform(): boolean {
@@ -28,6 +30,7 @@ const PALETTE_HINT = isMacPlatform() ? '⌘ K' : 'Ctrl K';
 
 export function TopBar({ project }: { project: Project }) {
   const locale = preferredLocale();
+  const account = useAuthControls();
   const counts = useProjectCounts();
   const canUndo = useUndoStore((s) => s.undoStack.length > 0);
   const canRedo = useUndoStore((s) => s.redoStack.length > 0);
@@ -61,7 +64,7 @@ export function TopBar({ project }: { project: Project }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1 max-[420px]:gap-0">
-        <Button size="xs" variant="ghost" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
+        {!account && <Button size="xs" variant="ghost" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
         <JobIndicator />
         <Tip label={locale === 'ru' ? 'Отменить (Ctrl+Z)' : 'Undo (Ctrl+Z)'}>
           <Button
@@ -105,6 +108,7 @@ export function TopBar({ project }: { project: Project }) {
             {theme === 'dark' ? <Sun /> : <Moon />}
           </Button>
         </Tip>
+        <AuthUserMenu />
         <div className="max-[420px]:hidden">
           <Tip label={locale === 'ru' ? 'Исходный код на GitHub' : 'View source on GitHub'}>
             <a
