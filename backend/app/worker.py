@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 from app.db import SessionLocal
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, Project, ProjectMember, ProjectShare, UserSession, User
 from app.exporters import write_bundle, validate as validate_export_format
+from app.schemas import validate_conversation_data
 
 
 def output_root() -> Path:
@@ -152,8 +153,9 @@ def process_import(job_id: str, project_id: str, user_id: str, session_id: str, 
                     return
                 try:
                     item = json.loads(line)
-                    if not isinstance(item, dict) or not isinstance(item.get("messages"), list):
+                    if not isinstance(item, dict):
                         raise ValueError("Expected object with messages array")
+                    validate_conversation_data(item)
                     committed = db.get(JobImportRecord, (job_id, line_no))
                     if committed:
                         imported += 1

@@ -416,7 +416,7 @@ def admin_orphan_project_conversations(project_id: str, cursor: str | None = Non
         statement = statement.where(Conversation.id > cursor)
     rows = db.scalars(statement.order_by(Conversation.id).limit(limit + 1)).all()
     page = rows[:limit]
-    items = [ConversationSummary(id=row.id, project_id=project_id, status=row.status, version=row.version, type=row.data.get("type", "sft"), preview=next((str(message.get("content", "")) for message in row.data.get("messages", []) if message.get("role") == "user"), "")[:240], created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat()) for row in page]
+    items = [ConversationSummary(id=row.id, project_id=project_id, status=row.status, version=row.version, type=row.data.get("type", "sft"), preview=conversation_preview(row.data), created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat()) for row in page]
     return ConversationPage(items=items, next_cursor=page[-1].id if len(rows) > limit and page else None)
 
 
@@ -481,6 +481,13 @@ def resolve_share(db: Session, project_id: str, token: str | None) -> ProjectSha
 
 def project_result(project: Project, role: str) -> ProjectOut:
     return ProjectOut(id=project.id, name=project.name, description=project.description, dataset_type=project.dataset_type, target_model_id=project.target_model_id, owner_id=project.owner_id, created_at=project.created_at.isoformat(), updated_at=project.updated_at.isoformat(), my_role=role, version=project.version)
+
+
+def conversation_preview(data: dict) -> str:
+    messages = data.get("messages", []) if isinstance(data, dict) else []
+    if not isinstance(messages, list):
+        return ""
+    return next((str(message.get("content", "")) for message in messages if isinstance(message, dict) and message.get("role") == "user"), "")[:240]
 
 
 @app.get("/api/v1/projects", response_model=ProjectPage, tags=["projects"])
@@ -920,8 +927,7 @@ def list_conversations(project_id: str, cursor: str | None = None, limit: int = 
         statement = statement.where(cast(Conversation.data, String).ilike(f"%{q}%"))
     rows = db.scalars(statement.order_by(Conversation.id).limit(limit + 1)).all()
     def summary(row):
-        messages = row.data.get("messages", [])
-        preview = next((str(m.get("content", "")) for m in messages if m.get("role") == "user"), "")[:240]
+        preview = conversation_preview(row.data)
         return ConversationSummary(id=row.id, project_id=row.project_id, status=row.status, version=row.version, type=row.data.get("type", "sft"), preview=preview, created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat())
     items = [item for row in rows[:limit] if (item := summary(row)) is not None]
     return ConversationPage(items=items, next_cursor=rows[limit-1].id if len(rows) > limit and rows else None)

@@ -1,5 +1,14 @@
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from typing import Any, Literal
+
+
+def validate_conversation_data(data: dict[str, Any]) -> dict[str, Any]:
+    messages = data.get("messages")
+    if not isinstance(messages, list):
+        raise ValueError("Expected object with messages array")
+    if any(not isinstance(message, dict) for message in messages):
+        raise ValueError("Messages must be objects")
+    return data
 
 
 class Credentials(BaseModel):
@@ -157,12 +166,22 @@ class ConversationCreate(BaseModel):
     data: dict[str, Any] = Field(default_factory=lambda: {"type": "sft", "messages": [], "split": "train", "tags": [], "flagged": False, "reviewed": False, "qualityScore": None, "qualityIssues": [], "meta": {}})
     status: str = "draft"
 
+    @field_validator("data")
+    @classmethod
+    def validate_data(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return validate_conversation_data(value)
+
 
 class ConversationWrite(BaseModel):
     lease_token: str
     expected_version: int = Field(ge=1)
     status: str
     data: dict[str, Any]
+
+    @field_validator("data")
+    @classmethod
+    def validate_data(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return validate_conversation_data(value)
 
 
 class LeaseOut(BaseModel):

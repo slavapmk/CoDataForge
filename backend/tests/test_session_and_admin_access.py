@@ -9,8 +9,10 @@ from starlette.requests import Request
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.auth import current_session, digest, optional_session, require_csrf
-from app.main import check_request_origin, require_project_access
+from app.main import check_request_origin, conversation_preview, require_project_access
 from app.models import Project, ProjectMember, User, UserSession
+from app.schemas import ConversationCreate, ConversationWrite, validate_conversation_data
+from pydantic import ValidationError
 
 
 class FakeSession:
@@ -223,6 +225,23 @@ class BootstrapCsrfTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(caught.exception.detail["code"], "CSRF_INVALID")
 
+
+class ConversationDataValidationTests(unittest.TestCase):
+    def test_create_rejects_null_message_items(self):
+        with self.assertRaises(ValidationError):
+            ConversationCreate(data={"type": "sft", "messages": [None]})
+
+    def test_write_rejects_null_message_items(self):
+        with self.assertRaises(ValidationError):
+            ConversationWrite(lease_token="token", expected_version=1, status="draft", data={"messages": [None]})
+
+    def test_import_validator_rejects_null_message_with_row_error_detail(self):
+        with self.assertRaisesRegex(ValueError, "Messages must be objects"):
+            validate_conversation_data({"messages": [None]})
+
+    def test_summary_preview_skips_malformed_legacy_messages(self):
+        self.assertEqual(conversation_preview({"messages": [None, {"role": "user", "content": "kept"}]}), "kept")
+        self.assertEqual(conversation_preview({"messages": None}), "")
 
 if __name__ == "__main__":
     unittest.main()
