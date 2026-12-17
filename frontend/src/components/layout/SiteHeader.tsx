@@ -47,23 +47,25 @@ export function SiteHeader() {
   const locale = preferredLocale();
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
-  const themeLabel = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  const themeLabel = locale === 'ru'
+    ? theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'
+    : theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
 
   return (
     <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-surface px-4">
-      <Link to="/" className="flex items-center gap-2" aria-label="CoDataForge home">
+      <Link to="/" className="flex items-center gap-2" aria-label={locale === 'ru' ? 'CoDataForge: главная страница' : 'CoDataForge home'}>
         <BrandMark className="size-5" />
         <span className="text-sm font-semibold tracking-tight text-ink">CoDataForge</span>
         <span className="tech-label mt-px">v2</span>
       </Link>
 
-      <nav aria-label="Primary" className="flex items-center gap-0.5">
-        <Button size="xs" variant="ghost" aria-label="Change language" onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
+      <nav aria-label={locale === 'ru' ? 'Основная навигация' : 'Primary'} className="flex items-center gap-0.5">
+        <Button size="xs" variant="ghost" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
         <NavLink to="/" end className={({ isActive }) => navLinkClass(isActive)}>
           {translate(locale, 'projects')}
         </NavLink>
         <NavLink to="/settings" className={({ isActive }) => navLinkClass(isActive)}>
-          Settings
+          {translate(locale, 'settings')}
         </NavLink>
         <div className="mx-1.5 h-4 w-px bg-hairline" aria-hidden="true" />
         <Tip label={themeLabel}>
@@ -76,12 +78,12 @@ export function SiteHeader() {
             {theme === 'dark' ? <Sun /> : <Moon />}
           </Button>
         </Tip>
-        <Tip label="View source on GitHub">
+        <Tip label={locale === 'ru' ? 'Исходный код на GitHub' : 'View source on GitHub'}>
           <a
             href={GITHUB_URL}
             target="_blank"
             rel="noreferrer"
-            aria-label="DataForge on GitHub"
+            aria-label={locale === 'ru' ? 'CoDataForge на GitHub' : 'CoDataForge on GitHub'}
             className="flex size-8 items-center justify-center rounded-(--radius-control) text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
           >
             <GitHubMark className="size-4" />

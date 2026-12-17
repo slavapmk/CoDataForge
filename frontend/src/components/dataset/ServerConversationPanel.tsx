@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import type { Message } from '@/engine/types';
 import { ApiError, apiErrorText, conversationsApi, type ConversationHistoryEntry, type ConversationStatus, type ServerConversation } from '@/lib/api';
 import { preferredLocale, translate, type LocaleKey } from '@/lib/locale';
@@ -12,6 +13,8 @@ type Props = { projectId: string; userId: string | null; canEdit: boolean; conve
 export function ServerConversationPanel({ projectId, userId, canEdit, conversation, initialLeaseToken, onClose, onSaved }: Props) {
   const locale = preferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
+  const panelRef = useRef<HTMLElement | null>(null);
   const [data, setData] = useState<CanonicalData>(() => structuredClone(conversation.data));
   const [status, setStatus] = useState<ConversationStatus>(conversation.status);
   const [version, setVersion] = useState(conversation.version);
@@ -39,6 +42,22 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   const closingRef = useRef(false);
   const checkpointFingerprint = useRef(JSON.stringify({ data: conversation.data, status: conversation.status }));
   latest.current = { data, status, version, token: leaseToken };
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsMobile(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!isMobile) return;
+    const focusable = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+    ) ?? []).find((element) => element.getClientRects().length > 0);
+    (focusable ?? panelRef.current)?.focus();
+  }, [isMobile]);
 
   function fingerprint(snapshot: { data: CanonicalData; status: ConversationStatus }) {
     return JSON.stringify(snapshot);
@@ -294,6 +313,32 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     onClose();
   }
 
+  function handlePanelKeyDown(event: KeyboardEvent<HTMLElement>) {
+    noteUserActivity();
+    if (!isMobile) return;
+    if (event.key === 'Escape' && !idlePrompt && !idleChoice) {
+      event.preventDefault();
+      void close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+    ) ?? []).filter((element) => element.getClientRects().length > 0);
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) {
+      event.preventDefault();
+      panelRef.current?.focus();
+    } else if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panelRef.current)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function restoreDraft() {
     if (!recoveryDraft || recoveryDraft.version !== version || leaseState !== 'held') return;
     setData(structuredClone(recoveryDraft.data));
@@ -319,14 +364,14 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   }
 
   const editable = canEdit && leaseState === 'held' && status === 'draft' && !idlePrompt && !idleChoice && !closing;
-  return <aside onPointerDown={noteUserActivity} onKeyDown={noteUserActivity} onInput={noteUserActivity} className="relative w-[min(45vw,620px)] shrink-0 overflow-auto border-l border-hairline bg-surface p-4" aria-label={t('conversationEditor')}>
-    <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-semibold">{t('conversationEditor')}</h2><p className="text-xs text-ink-faint">v{version} · {leaseState === 'held' ? t('editLock') : leaseState === 'busy' ? t('leaseBusy') : leaseState === 'acquiring' ? t('leaseAcquiring') : t('leaseLost')}</p></div><div className="flex items-center gap-2"><select className="h-8 rounded border border-hairline bg-surface-2 px-2 text-xs" value={status} onChange={(event) => setStatus(event.target.value as ConversationStatus)} disabled={!editable} aria-label={t('conversations')}>{(['draft', 'review', 'ready'] as const).map((value) => <option key={value} value={value}>{t(value)}</option>)}</select><Button size="xs" onClick={() => void close()} disabled={closing || idlePrompt || Boolean(idleChoice)}>{closing ? t('saving') : t('close')}</Button></div></header>
+  return <aside ref={panelRef} onPointerDown={noteUserActivity} onKeyDown={handlePanelKeyDown} onInput={noteUserActivity} role={isMobile ? 'dialog' : undefined} aria-modal={isMobile ? true : undefined} tabIndex={isMobile ? -1 : undefined} className="relative w-[min(45vw,620px)] shrink-0 overflow-auto border-l border-hairline bg-surface p-4 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:top-[72px] max-md:z-20 max-md:w-auto max-md:shadow-xl" aria-label={t('conversationEditor')}>
+    <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-semibold">{t('conversationEditor')}</h2><p className="text-xs text-ink-faint">v{version} · {leaseState === 'held' ? t('editLock') : leaseState === 'busy' ? t('leaseBusy') : leaseState === 'acquiring' ? t('leaseAcquiring') : t('leaseLost')}</p></div><div className="flex items-center gap-2"><select className="h-8 rounded border border-hairline bg-surface-2 px-2 text-xs" value={status} onChange={(event) => setStatus(event.target.value as ConversationStatus)} disabled={!editable} aria-label={t('conversations')}>{(['draft', 'review', 'ready'] as const).map((value) => <option key={value} value={value}>{t(value)}</option>)}</select><Button data-editor-close={isMobile ? '' : undefined} size="xs" onClick={() => void close()} disabled={closing || idlePrompt || Boolean(idleChoice)}>{closing ? t('saving') : t('close')}</Button></div></header>
     <p className="mb-3 text-xs text-ink-dim" role="status">{saveState === 'saved' ? t('saved') : saveState === 'pending' ? t('unsaved') : saveState === 'saving' ? t('saving') : (locale === 'ru' ? 'Ошибка сохранения' : 'Save failed')}</p>
     {error !== null && <div role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{apiErrorText(error.reason, locale, error.fallbackKey)}{saveState === 'error' && <p className="mt-1">{t('saveFailedCopyDraft')}</p>}</div>}
     {recoveryDraft && <div className="mb-3 rounded border border-hairline bg-surface-2 p-2 text-sm"><p>{locale === 'ru' ? 'Найден локальный черновик. Он не применяется автоматически.' : 'A saved local draft is available. It is not applied automatically.'}</p><div className="mt-2 flex gap-2"><Button size="xs" onClick={restoreDraft} disabled={recoveryDraft.version !== version || leaseState !== 'held'}>{t('restoreDraft')}</Button><Button size="xs" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(recoveryDraft.data, null, 2))}>{t('copyDraft')}</Button></div></div>}
     <div className="space-y-3">
       <section className="rounded border border-hairline bg-surface-2 p-3"><label htmlFor="system-prompt" className="mb-1 block text-xs font-semibold uppercase text-ink-dim">{t('systemPrompt')}</label><Textarea id="system-prompt" value={systemIndex >= 0 ? data.messages[systemIndex].content : ''} disabled={!editable} onChange={(event) => updateSystemPrompt(event.target.value)} placeholder={t('optionalSystemPrompt')} /></section>
-      {data.messages.map((message, index) => <section key={index} className="rounded border border-hairline bg-surface-2 p-3"><div className="mb-2 flex items-center gap-2"><label className="text-xs font-semibold uppercase text-ink-dim" htmlFor={`role-${index}`}>{t('role')}</label><select id={`role-${index}`} className="h-7 rounded border border-hairline bg-surface px-2 text-xs" value={message.role} disabled={!editable} onChange={(event) => changeMessage(index, { role: event.target.value as Message['role'] })}>{['system','developer','user','assistant','tool'].map((role) => <option key={role}>{role}</option>)}</select><Button size="xs" variant="ghost" disabled={!editable} onClick={() => setData((current) => ({ ...current, messages: current.messages.filter((_, i) => i !== index) }))}>{t('removeMessage')}</Button></div><Textarea value={message.content} onChange={(event) => changeMessage(index, { content: event.target.value })} disabled={!editable} aria-label={`${message.role} message content`} className="min-h-24" />
+      {data.messages.map((message, index) => <section key={index} className="rounded border border-hairline bg-surface-2 p-3"><div className="mb-2 flex items-center gap-2"><label className="text-xs font-semibold uppercase text-ink-dim" htmlFor={`role-${index}`}>{t('role')}</label><select id={`role-${index}`} className="h-7 rounded border border-hairline bg-surface px-2 text-xs" value={message.role} disabled={!editable} onChange={(event) => changeMessage(index, { role: event.target.value as Message['role'] })}>{['system','developer','user','assistant','tool'].map((role) => <option key={role}>{role}</option>)}</select><Button size="xs" variant="ghost" disabled={!editable} onClick={() => setData((current) => ({ ...current, messages: current.messages.filter((_, i) => i !== index) }))}>{t('removeMessage')}</Button></div><Textarea value={message.content} onChange={(event) => changeMessage(index, { content: event.target.value })} disabled={!editable} aria-label={locale === 'ru' ? `Текст сообщения: ${message.role}` : `${message.role} message content`} className="min-h-24" />
         <details className="mt-2"><summary className="cursor-pointer text-xs text-ink-dim">{t('additionalFields')}</summary><div className="mt-2 space-y-2">{(message.role === 'assistant' || message.role === 'tool') && <label className="block text-xs text-ink-dim">{t('messageName')}<input className="mt-1 h-8 w-full rounded border border-hairline bg-surface px-2 text-xs" value={message.name ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { name: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="block text-xs text-ink-dim">{t('reasoning')}<Textarea className="mt-1 min-h-16" value={message.reasoning ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { reasoning: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="block text-xs text-ink-dim">{t('toolCallsJson')}<Textarea className="mt-1 min-h-20 font-mono text-xs" value={JSON.stringify(message.toolCalls ?? [], null, 2)} disabled={!editable} onChange={(event) => { try { const calls = JSON.parse(event.target.value); if (Array.isArray(calls)) changeMessage(index, { toolCalls: calls }); } catch { /* Preserve the last valid structured value while typing. */ } }} /></label>}{message.role === 'tool' && <label className="block text-xs text-ink-dim">{t('toolCallId')}<input className="mt-1 h-8 w-full rounded border border-hairline bg-surface px-2 text-xs" value={message.toolCallId ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { toolCallId: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="flex items-center gap-2 text-xs text-ink-dim">{t('trainingWeight')}<select className="h-7 rounded border border-hairline bg-surface px-2" value={message.weight ?? 1} disabled={!editable} onChange={(event) => changeMessage(index, { weight: Number(event.target.value) as 0 | 1 })}><option value={1}>1</option><option value={0}>0</option></select></label>}</div></details></section>)}
       <Button variant="outline" disabled={!editable} onClick={() => setData((current) => ({ ...current, messages: [...current.messages, { role: current.messages.length ? 'assistant' : 'user', content: '' }] }))}>{t('addMessage')}</Button>
       {canEdit && <section className="rounded border border-hairline bg-surface-2 p-3"><div className="flex items-center justify-between gap-2"><h3 className="text-xs font-semibold text-ink">{t('history')}</h3><Button size="xs" variant="outline" onClick={() => void loadHistory()}>{t('loadHistory')}</Button></div>{status !== 'draft' && <p className="mt-2 text-xs text-ink-dim">{t('historyRestoreHelp')}</p>}{history && <ul className="mt-2 space-y-2">{history.map((entry) => <li key={entry.version} className="flex flex-wrap items-center justify-between gap-2 rounded border border-hairline bg-surface p-2 text-xs"><span>v{entry.version} · {t(entry.status)} · {entry.author_label} · {new Date(entry.created_at).toLocaleString(locale)}</span><Button size="xs" disabled={!editable || saveState !== 'saved'} onClick={() => void restoreVersion(entry)}>{t('restoreVersion')}</Button></li>)}</ul>}</section>}

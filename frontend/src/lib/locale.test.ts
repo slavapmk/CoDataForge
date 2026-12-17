@@ -1,0 +1,18 @@
+import { describe, expect, it } from 'vitest';
+import { localeDictionaryKeys, translate, type Locale } from './locale';
+
+describe('locale dictionaries', () => {
+  it('contains a non-empty translation for every key in both supported locales', () => {
+    const locales: Locale[] = ['en', 'ru'];
+    const englishKeys = [...localeDictionaryKeys('en')].sort();
+    expect([...localeDictionaryKeys('ru')].sort()).toEqual(englishKeys);
+
+    for (const locale of locales) {
+      for (const key of englishKeys) {
+        const value = translate(locale, key as Parameters<typeof translate>[1]);
+        expect(value, `${locale}.${key}`).toEqual(expect.any(String));
+        expect(value.trim(), `${locale}.${key}`).not.toBe('');
+      }
+    }
+  });
+});

@@ -15,6 +15,7 @@ import { db } from '@/lib/db';
 import { useActiveJobs } from '@/lib/hooks';
 import { fmtNum } from '@/lib/utils';
 import type { JobKind } from '@/engine/types';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const KIND_LABELS: Record<JobKind, string> = {
   enhance: 'Enhancing examples',
@@ -31,17 +32,18 @@ function dismissJob(id: string): void {
 }
 
 export function JobIndicator() {
+  const locale = preferredLocale();
   const jobs = useActiveJobs();
   if (!jobs || jobs.length === 0) return null;
 
-  const noun = jobs.length === 1 ? 'job' : 'jobs';
+  const noun = translate(locale, jobs.length === 1 ? 'oneJob' : 'manyJobs');
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`${jobs.length} active ${noun}: view progress`}
+          aria-label={locale === 'ru' ? `${jobs.length} ${noun}: показать ход выполнения` : `${jobs.length} active ${noun}: view progress`}
           className="flex h-8 items-center gap-1.5 rounded-(--radius-control) px-2 text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
         >
           <Spinner className="size-3.5" />
@@ -51,7 +53,7 @@ export function JobIndicator() {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-72">
-        <DropdownMenuLabel>Active jobs</DropdownMenuLabel>
+        <DropdownMenuLabel>{translate(locale, 'activeJobs')}</DropdownMenuLabel>
         {jobs.map((job) => (
           <div key={job.id} className="px-3 py-2">
             <div className="flex items-center justify-between gap-2">
@@ -64,7 +66,7 @@ export function JobIndicator() {
                 </span>
                 <button
                   type="button"
-                  aria-label={`Dismiss ${KIND_LABELS[job.kind]}`}
+                  aria-label={`${translate(locale, 'dismissJob')}: ${KIND_LABELS[job.kind]}`}
                   onClick={() => dismissJob(job.id)}
                   className="rounded-(--radius-control) p-0.5 text-ink-faint transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
                 >

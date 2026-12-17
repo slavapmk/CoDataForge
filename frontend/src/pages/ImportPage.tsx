@@ -14,10 +14,12 @@ import { FileDrop } from '@/components/import/FileDrop';
 import { PasteImport } from '@/components/import/PasteImport';
 import { HfImport } from '@/components/import/HfImport';
 import { DocumentImport } from '@/components/import/DocumentImport';
+import { preferredLocale, translate } from '@/lib/locale';
 
 type ImportTab = 'file' | 'paste' | 'hf' | 'document';
 
 export function ImportPage() {
+  const locale = preferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
   const [tab, setTab] = useState<ImportTab>('file');
   const [doc, setDoc] = useState<{ text: string; title: string } | null>(null);
@@ -43,15 +45,15 @@ export function ImportPage() {
         const n = skippedDocsRef.current;
         skippedDocsRef.current = 0;
         skipToastTimer.current = null;
-        toast.info(`One document at a time. ${n} more skipped.`);
+        toast.info(translate(locale, 'oneDocumentAtATime').replace('{count}', n.toLocaleString(locale)));
       }, 1000);
       return;
     }
     docOpenRef.current = true;
     setDoc(d);
     setTab('document');
-    toast.info(`"${d.title}" is a document. Switched to the Document tab.`);
-  }, []);
+    toast.info(translate(locale, 'documentOpenedTab').replace('{title}', d.title));
+  }, [locale]);
 
   if (!projectId) return null;
 
@@ -59,10 +61,9 @@ export function ImportPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-4xl p-6">
         <header className="animate-rise">
-          <h1 className="text-lg font-semibold text-ink">Import</h1>
+          <h1 className="text-lg font-semibold text-ink">{translate(locale, 'pageImport')}</h1>
           <p className="mt-0.5 text-[13px] text-ink-dim">
-            Bring in examples from files, pasted text, Hugging Face or documents. Everything
-            stays in this browser.
+            {translate(locale, 'importServerSubtitle')}
           </p>
         </header>
 
@@ -77,10 +78,10 @@ export function ImportPage() {
           style={{ animationDelay: '40ms' }}
         >
           <TabsList>
-            <TabsTrigger value="file">File</TabsTrigger>
-            <TabsTrigger value="paste">Paste</TabsTrigger>
-            <TabsTrigger value="hf">Hugging Face</TabsTrigger>
-            <TabsTrigger value="document">Document</TabsTrigger>
+            <TabsTrigger value="file">{translate(locale, 'importFileTab')}</TabsTrigger>
+            <TabsTrigger value="paste">{translate(locale, 'importPasteTab')}</TabsTrigger>
+            <TabsTrigger value="hf">{translate(locale, 'importHfTab')}</TabsTrigger>
+            <TabsTrigger value="document">{translate(locale, 'importDocumentTab')}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="file" forceMount className="mt-4 data-[state=inactive]:hidden">

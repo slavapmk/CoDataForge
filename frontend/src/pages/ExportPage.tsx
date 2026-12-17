@@ -268,12 +268,12 @@ export function ExportPage() {
       <div className="flex h-full items-center justify-center overflow-y-auto p-6">
         <EmptyState
           icon={PackageOpen}
-          title="Nothing to export yet"
-          description="Add examples first. Import a file or generate data, then come back to package it."
+          title={translate(locale, 'nothingToExport')}
+          description={translate(locale, 'exportEmptyHelp')}
           action={
             <Link to="../import" className={cn(buttonVariants({ variant: 'solid', size: 'sm' }))}>
               <Upload />
-              Import data
+              {translate(locale, 'importData')}
             </Link>
           }
           className="w-full max-w-xl"
@@ -291,25 +291,25 @@ export function ExportPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-4 p-6">
         <header className="animate-rise" style={rise()}>
-          <h1 className="text-lg font-semibold text-ink">Export</h1>
+          <h1 className="text-lg font-semibold text-ink">{translate(locale, 'pageExport')}</h1>
           <p className="mt-0.5 text-[13px] text-ink-dim">
-            Pick a framework, tune the options, download a training-ready bundle.
+            {translate(locale, 'exportIntro')}
           </p>
         </header>
 
         <section className="animate-rise" style={rise()}>
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="tech-label">Framework</h2>
+            <h2 className="tech-label">{translate(locale, 'framework')}</h2>
             {presentTypes.length > 1 ? (
               <span className="flex items-center gap-1.5 text-xs text-ink-faint">
-                exporting
+                {translate(locale, 'exportingLabel')}
                 <Select
                   value={exportedType}
                   onValueChange={(v) => setTypeChoice(v as DatasetType)}
                 >
                   <SelectTrigger
                     className="h-7 w-auto min-w-28 px-2 text-xs"
-                    aria-label="Dataset type to export"
+                    aria-label={locale === 'ru' ? 'Тип датасета для экспорта' : 'Dataset type to export'}
                   >
                     <SelectValue />
                   </SelectTrigger>

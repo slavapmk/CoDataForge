@@ -14,6 +14,7 @@ import { cn, fmtNum } from '@/lib/utils';
 import { Badge, TypeBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const SAMPLE_COUNT = 5;
 const ERROR_COUNT = 5;
@@ -44,6 +45,7 @@ export function ImportPreview({
   onDiscard: () => void;
   className?: string;
 }) {
+  const locale = preferredLocale();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   const [errorsOpen, setErrorsOpen] = useState(false);
@@ -78,10 +80,10 @@ export function ImportPreview({
   }
 
   return (
-    <section className={cn('panel animate-rise', className)} aria-label="Import preview">
+    <section className={cn('panel animate-rise', className)} aria-label={translate(locale, 'importPreview')}>
       <div className="panel-header">
         <div className="flex items-center gap-2">
-          <h3 className="tech-label">Preview</h3>
+          <h3 className="tech-label">{translate(locale, 'importPreview')}</h3>
           <Badge tone="accent">{schema.format}</Badge>
         </div>
         <span className="font-mono text-xs tabular-nums text-ink-dim">
@@ -143,11 +145,11 @@ export function ImportPreview({
             <table className="w-full">
               <thead>
                 <tr className="border-b border-hairline bg-surface-2">
-                  <th className="tech-label px-2 py-1.5 text-left font-medium">Type</th>
+                  <th className="tech-label px-2 py-1.5 text-left font-medium">{translate(locale, 'typeColumn')}</th>
                   <th className="tech-label w-full px-2 py-1.5 text-left font-medium">
-                    First user turn
+                    {translate(locale, 'firstUserTurn')}
                   </th>
-                  <th className="tech-label px-2 py-1.5 text-right font-medium">Turns</th>
+                  <th className="tech-label px-2 py-1.5 text-right font-medium">{translate(locale, 'turnsColumn')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -158,7 +160,7 @@ export function ImportPreview({
                     </td>
                     <td className="max-w-0 truncate px-2 py-1.5 text-[13px] text-ink">
                       {firstUserContent(e) || (
-                        <span className="italic text-ink-faint">no user turn</span>
+                        <span className="italic text-ink-faint">{translate(locale, 'noUserTurn')}</span>
                       )}
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono text-[13px] tabular-nums text-ink-dim">
@@ -172,17 +174,17 @@ export function ImportPreview({
         ) : (
           <p className="flex items-start gap-1.5 text-[13px] text-warn">
             <TriangleAlert className="mt-px size-4 shrink-0" aria-hidden />
-            Nothing converted. Check the source format.
+            {translate(locale, 'nothingConverted')}
           </p>
         )}
 
         <div className="flex items-center gap-2">
           <Button variant="solid" size="sm" onClick={handleAdd} disabled={adding || count === 0}>
             {adding ? <Spinner className="border-accent-ink/30 border-t-accent-ink" /> : <Plus />}
-            Add {fmtNum(count)} examples
+            {translate(locale, 'addExamples')} {fmtNum(count)}
           </Button>
           <Button variant="ghost" size="sm" onClick={onDiscard} disabled={adding}>
-            Discard
+            {translate(locale, 'discard')}
           </Button>
         </div>
       </div>

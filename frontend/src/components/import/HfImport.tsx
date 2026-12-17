@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { ImportPreview } from './ImportPreview';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const SEARCH_DEBOUNCE_MS = 400;
 const SEARCH_LIMIT = 8;
@@ -52,6 +53,7 @@ function rowSnippet(row: unknown): string {
 }
 
 export function HfImport({ projectId }: { projectId: string }) {
+  const locale = preferredLocale();
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [direct, setDirect] = useState('');
@@ -135,7 +137,7 @@ export function HfImport({ projectId }: { projectId: string }) {
   function handleLoad() {
     const ref = parseHfUrl(direct);
     if (!ref) {
-      toast.error('Not a Hugging Face dataset id or URL.');
+      toast.error(translate(locale, 'invalidHfDataset'));
       return;
     }
     selectDataset(ref);
@@ -190,7 +192,7 @@ export function HfImport({ projectId }: { projectId: string }) {
     <div className="flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <Label htmlFor="hf-search">Search the Hub</Label>
+          <Label htmlFor="hf-search">{translate(locale, 'searchHub')}</Label>
           <div className="relative">
             <Search
               aria-hidden
@@ -206,7 +208,7 @@ export function HfImport({ projectId }: { projectId: string }) {
           </div>
         </div>
         <div>
-          <Label htmlFor="hf-direct">Or load by id / URL</Label>
+          <Label htmlFor="hf-direct">{translate(locale, 'loadByIdOrUrl')}</Label>
           <div className="flex gap-2">
             <Input
               id="hf-direct"
@@ -219,7 +221,7 @@ export function HfImport({ projectId }: { projectId: string }) {
               className="font-mono text-[13px]"
             />
             <Button size="md" onClick={handleLoad} disabled={!direct.trim() || busy}>
-              Load
+              {translate(locale, 'loadDataset')}
             </Button>
           </div>
         </div>
@@ -229,15 +231,15 @@ export function HfImport({ projectId }: { projectId: string }) {
         <div className="panel overflow-hidden">
           {search.isLoading ? (
             <div className="flex items-center gap-2 px-3 py-2.5 text-[13px] text-ink-dim">
-              <Spinner className="size-3.5" /> Searching…
+              <Spinner className="size-3.5" /> {translate(locale, 'searching')}
             </div>
           ) : search.isError ? (
             <p className="flex items-center gap-1.5 px-3 py-2.5 text-[13px] text-danger">
               <CircleAlert className="size-4 shrink-0" aria-hidden />
-              Search failed. Check your connection.
+              {translate(locale, 'searchFailedConnection')}
             </p>
           ) : searchResults.length === 0 ? (
-            <p className="px-3 py-2.5 text-[13px] text-ink-faint">No datasets found.</p>
+            <p className="px-3 py-2.5 text-[13px] text-ink-faint">{translate(locale, 'noDatasetsFound')}</p>
           ) : (
             <ul className="divide-y divide-hairline/60">
               {searchResults.map((d) => (
@@ -265,17 +267,17 @@ export function HfImport({ projectId }: { projectId: string }) {
       )}
 
       {selected && (
-        <section className="panel animate-rise" aria-label="Selected dataset">
+        <section className="panel animate-rise" aria-label={translate(locale, 'selectedDataset')}>
           <div className="panel-header">
             <div className="flex min-w-0 items-center gap-2">
-              <h3 className="tech-label">Dataset</h3>
+              <h3 className="tech-label">{translate(locale, 'selectedDataset')}</h3>
               <span className="truncate font-mono text-[13px] text-ink">{selected.id}</span>
             </div>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
-              aria-label="Clear dataset"
+              aria-label={translate(locale, 'clearDataset')}
               disabled={busy}
               onClick={() => {
                 setSelected(null);
@@ -289,13 +291,13 @@ export function HfImport({ projectId }: { projectId: string }) {
           <div className="flex flex-col gap-3 p-3">
             {info.isLoading && (
               <div className="flex items-center gap-2 text-[13px] text-ink-dim">
-                <Spinner className="size-3.5" /> Loading dataset info…
+                <Spinner className="size-3.5" /> {translate(locale, 'loadingDatasetInfo')}
               </div>
             )}
             {info.isError && (
               <p className="flex items-start gap-1.5 text-[13px] text-danger">
                 <CircleAlert className="mt-px size-4 shrink-0" aria-hidden />
-                {info.error instanceof Error ? info.error.message : 'Could not load dataset info.'}
+                {info.error instanceof Error ? info.error.message : translate(locale, 'couldNotLoadDataset')}
               </p>
             )}
 
@@ -303,10 +305,10 @@ export function HfImport({ projectId }: { projectId: string }) {
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <Label>Config</Label>
+                    <Label>{translate(locale, 'datasetConfig')}</Label>
                     <Select value={config} onValueChange={setConfig} disabled={busy}>
-                      <SelectTrigger aria-label="Dataset config">
-                        <SelectValue placeholder="Select config…" />
+                      <SelectTrigger aria-label={translate(locale, 'datasetConfig')}>
+                        <SelectValue placeholder={translate(locale, 'selectConfig')} />
                       </SelectTrigger>
                       <SelectContent>
                         {info.data.configs.map((c) => (
@@ -318,10 +320,10 @@ export function HfImport({ projectId }: { projectId: string }) {
                     </Select>
                   </div>
                   <div>
-                    <Label>Split</Label>
+                    <Label>{translate(locale, 'datasetSplit')}</Label>
                     <Select value={split} onValueChange={setSplit} disabled={busy || !config}>
-                      <SelectTrigger aria-label="Dataset split">
-                        <SelectValue placeholder="Select split…" />
+                      <SelectTrigger aria-label={translate(locale, 'datasetSplit')}>
+                        <SelectValue placeholder={translate(locale, 'selectSplit')} />
                       </SelectTrigger>
                       <SelectContent>
                         {(activeConfig?.splits ?? []).map((s) => (
@@ -338,15 +340,15 @@ export function HfImport({ projectId }: { projectId: string }) {
 
                 {config && split && (
                   <div className="rounded-(--radius-control) border border-hairline bg-surface-2">
-                    <p className="tech-label border-b border-hairline px-2.5 py-1.5">First rows</p>
+                    <p className="tech-label border-b border-hairline px-2.5 py-1.5">{translate(locale, 'firstRows')}</p>
                     {rowsPreview.isLoading ? (
                       <div className="flex items-center gap-2 px-2.5 py-2 text-[13px] text-ink-dim">
-                        <Spinner className="size-3.5" /> Loading rows…
+                        <Spinner className="size-3.5" /> {translate(locale, 'loadingRows')}
                       </div>
                     ) : rowsPreview.isError ? (
                       <p className="flex items-center gap-1.5 px-2.5 py-2 text-[13px] text-danger">
                         <CircleAlert className="size-4 shrink-0" aria-hidden />
-                        Row preview unavailable.
+                        {translate(locale, 'rowPreviewUnavailable')}
                       </p>
                     ) : (
                       <ul>
@@ -365,7 +367,7 @@ export function HfImport({ projectId }: { projectId: string }) {
 
                 <div className="flex flex-wrap items-end gap-3">
                   <div>
-                    <Label htmlFor="hf-max-rows">Max rows</Label>
+                    <Label htmlFor="hf-max-rows">{translate(locale, 'maxRows')}</Label>
                     <Input
                       id="hf-max-rows"
                       type="number"
@@ -395,7 +397,7 @@ export function HfImport({ projectId }: { projectId: string }) {
                     </Button>
                   )}
                 </div>
-                <p className="text-xs text-ink-faint">0 imports everything.</p>
+                <p className="text-xs text-ink-faint">{translate(locale, 'zeroImportsEverything')}</p>
 
                 {busy && progress && (
                   <div className="flex items-center gap-3">

@@ -18,8 +18,10 @@ import { ScanSection } from '@/components/quality/ScanSection';
 import { CleanSection } from '@/components/quality/CleanSection';
 import { DedupSection } from '@/components/quality/DedupSection';
 import { DecontaminateSection } from '@/components/quality/DecontaminateSection';
+import { preferredLocale, translate } from '@/lib/locale';
 
 export function QualityPage() {
+  const locale = preferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
   const project = useProject(projectId);
   const counts = useProjectCounts();
@@ -40,12 +42,12 @@ export function QualityPage() {
       <div className="flex h-full items-center justify-center overflow-y-auto p-6">
         <EmptyState
           icon={ShieldCheck}
-          title="Nothing to check yet"
-          description="Quality tools work on existing examples. Import data first, then scan, clean and dedup it here."
+          title={translate(locale, 'nothingToCheck')}
+          description={translate(locale, 'qualityEmptyHelp')}
           action={
             <Link to="../import" className={cn(buttonVariants({ variant: 'solid', size: 'sm' }))}>
               <Upload />
-              Import data
+              {translate(locale, 'importData')}
             </Link>
           }
           className="w-full max-w-xl"
@@ -61,9 +63,9 @@ export function QualityPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-4xl flex-col gap-4 p-6">
         <header>
-          <h1 className="text-lg font-semibold text-ink">Quality</h1>
+          <h1 className="text-lg font-semibold text-ink">{translate(locale, 'pageQuality')}</h1>
           <p className="mt-0.5 text-[13px] text-ink-dim">
-            Scan, clean, dedup and decontaminate before export.
+            {translate(locale, 'qualityIntro')}
           </p>
         </header>
 

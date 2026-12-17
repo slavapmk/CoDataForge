@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Controls';
 import { ImportPreview } from './ImportPreview';
+import { preferredLocale, translate } from '@/lib/locale';
 
 /** Copy a string into a standalone ArrayBuffer for worker transfer. */
 function textToBuffer(text: string): ArrayBuffer {
@@ -30,7 +31,7 @@ interface ParsedRows {
  * Client-side row extraction: JSONL lines first, then a JSON array/object,
  * then CSV via the worker parser when the text looks delimited.
  */
-async function parseRows(text: string): Promise<ParsedRows> {
+async function parseRows(text: string, locale: ReturnType<typeof preferredLocale>): Promise<ParsedRows> {
   const trimmed = text.trim();
   const lines = trimmed
     .split('\n')
@@ -46,7 +47,7 @@ async function parseRows(text: string): Promise<ParsedRows> {
       try {
         rows.push(JSON.parse(line) as unknown);
       } catch {
-        errors.push(`Line ${i + 1} is not valid JSON and was skipped.`);
+        errors.push(translate(locale, 'invalidJsonlLine').replace('{line}', String(i + 1)));
       }
     });
     if (rows.length * 2 >= lines.length) return { rows, errors };
@@ -72,10 +73,11 @@ async function parseRows(text: string): Promise<ParsedRows> {
     }
   }
 
-  throw new Error('Could not parse this. Paste JSONL, a JSON array, or CSV.');
+  throw new Error(translate(locale, 'invalidPasteData'));
 }
 
 export function PasteImport({ projectId }: { projectId: string }) {
+  const locale = preferredLocale();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -84,7 +86,7 @@ export function PasteImport({ projectId }: { projectId: string }) {
     if (busy || !text.trim()) return;
     setBusy(true);
     try {
-      const { rows, errors } = await parseRows(text);
+      const { rows, errors } = await parseRows(text, locale);
       const api = getEngineWorker();
       const schema = await api.detect(rows);
       const converted = await api.convert(rows, schema, projectId);
@@ -108,8 +110,8 @@ export function PasteImport({ projectId }: { projectId: string }) {
           setText(e.target.value);
           if (result) setResult(null);
         }}
-        placeholder={'Paste JSONL, a JSON array, or CSV.\n{"messages":[{"role":"user","content":"…"}]}'}
-        aria-label="Pasted data"
+        placeholder={`${translate(locale, 'pasteDataPlaceholder')}\n{"messages":[{"role":"user","content":"…"}]}`}
+        aria-label={translate(locale, 'pastedData')}
         className="h-64 font-mono text-[13px] leading-relaxed"
         spellCheck={false}
         disabled={busy}
@@ -121,7 +123,7 @@ export function PasteImport({ projectId }: { projectId: string }) {
           ) : (
             <ClipboardPaste />
           )}
-          Parse and preview
+          {translate(locale, 'parseAndPreview')}
         </Button>
         {text.trim() && !busy && (
           <Button variant="ghost" size="sm" onClick={() => setText('')}>

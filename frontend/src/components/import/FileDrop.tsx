@@ -14,6 +14,7 @@ import { cn, fmtBytes } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
 import { ImportPreview } from './ImportPreview';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const ACCEPT_EXTENSIONS = [
   '.jsonl',
@@ -29,12 +30,6 @@ const ACCEPT_EXTENSIONS = [
   '.md',
   '.txt',
 ] as const;
-
-const PHASE_LABELS: Record<ImportPhase, string> = {
-  parsing: 'Parsing',
-  detecting: 'Detecting format',
-  converting: 'Converting',
-};
 
 interface FileEntry {
   id: string;
@@ -52,6 +47,7 @@ export function FileDrop({
   projectId: string;
   onDocument: (doc: { text: string; title: string }) => void;
 }) {
+  const locale = preferredLocale();
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragOver, setDragOver] = useState(false);
@@ -137,7 +133,7 @@ export function FileDrop({
       <div
         role="button"
         tabIndex={0}
-        aria-label="Drop files here or click to browse"
+        aria-label={translate(locale, 'dropFiles')}
         onClick={() => inputRef.current?.click()}
         onKeyDown={handleKeyDown}
         onDragEnter={(e) => {
@@ -160,9 +156,9 @@ export function FileDrop({
           className={cn('size-6', dragOver ? 'text-accent' : 'text-ink-faint')}
           aria-hidden
         />
-        <p className="text-sm font-medium text-ink">Drop files here or click to browse</p>
+        <p className="text-sm font-medium text-ink">{translate(locale, 'dropFiles')}</p>
         <p className="text-[13px] text-ink-dim">
-          Multiple files allowed. Your data stays in this browser.
+          {translate(locale, 'multipleFilesServer')}
         </p>
       </div>
 
@@ -180,20 +176,20 @@ export function FileDrop({
             </span>
             <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
               {entry.status === 'queued' && (
-                <span className="text-xs text-ink-faint">Queued</span>
+                <span className="text-xs text-ink-faint">{translate(locale, 'queued')}</span>
               )}
               {(entry.status === 'parsing' ||
                 entry.status === 'detecting' ||
                 entry.status === 'converting') && (
                 <>
                   <Spinner className="size-3.5" />
-                  <span className="text-xs text-ink-dim">{PHASE_LABELS[entry.status]}</span>
+                  <span className="text-xs text-ink-dim">{translate(locale, entry.status === 'parsing' ? 'parsing' : entry.status === 'detecting' ? 'detectingFormat' : 'converting')}</span>
                 </>
               )}
               {entry.status === 'done' && (
                 <>
                   <CheckCircle2 className="size-4 text-ok" aria-hidden />
-                  <span className="text-xs text-ok">Ready</span>
+                  <span className="text-xs text-ok">{translate(locale, 'importReady')}</span>
                 </>
               )}
               {entry.status === 'failed' && (

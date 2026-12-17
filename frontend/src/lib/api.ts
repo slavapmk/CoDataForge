@@ -135,8 +135,8 @@ export const conversationsApi = {
   list(projectId: string, params: { cursor?: string | null; limit?: number; status?: ConversationStatus; q?: string; include_trash?: boolean } = {}) {
     return apiRequest<CursorPage<ServerConversationSummary>>(`/projects/${encodeURIComponent(projectId)}/conversations${cursorParams(params)}`);
   },
-  create(projectId: string) {
-    return apiRequest<ServerConversation>(`/projects/${encodeURIComponent(projectId)}/conversations`, { method: 'POST', body: {} });
+  create(projectId: string, data?: Record<string, unknown>) {
+    return apiRequest<ServerConversation>(`/projects/${encodeURIComponent(projectId)}/conversations`, { method: 'POST', body: data ? { data } : {} });
   },
   get(projectId: string, conversationId: string) {
     return apiRequest<ServerConversation>(`/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}`);

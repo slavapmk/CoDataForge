@@ -31,6 +31,7 @@ import {
   type ProviderSelection,
 } from '@/components/shared/ProviderModelPicker';
 import { ImportPreview } from './ImportPreview';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const STYLE_LABELS: Record<DocGenStyle, string> = {
   qa: 'Q&A',
@@ -53,6 +54,7 @@ export function DocumentImport({
   projectId: string;
   doc: { text: string; title: string } | null;
 }) {
+  const locale = preferredLocale();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -137,17 +139,17 @@ export function DocumentImport({
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <Label htmlFor="doc-title">Title</Label>
+        <Label htmlFor="doc-title">{translate(locale, 'documentTitle')}</Label>
         <Input
           id="doc-title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Document title"
+          placeholder={translate(locale, 'documentTitle')}
           disabled={running}
         />
       </div>
       <div>
-        <Label htmlFor="doc-text">Document text</Label>
+        <Label htmlFor="doc-text">{translate(locale, 'documentText')}</Label>
         <Textarea
           id="doc-text"
           value={text}
@@ -155,13 +157,13 @@ export function DocumentImport({
             setText(e.target.value);
             setPairsResult(null);
           }}
-          placeholder="Paste document text here, or drop a PDF, DOCX, MD or TXT file on the File tab."
+          placeholder={translate(locale, 'documentTextPlaceholder')}
           className="h-48 font-mono text-[13px] leading-relaxed"
           spellCheck={false}
           disabled={running}
         />
         <p className="mt-1 font-mono text-xs tabular-nums text-ink-faint">
-          {fmtNum(normalized.length)} characters · {fmtNum(chunks.length)} chunks
+          {fmtNum(normalized.length)} {translate(locale, 'documentCharacters')} · {fmtNum(chunks.length)} {translate(locale, 'documentChunks')}
         </p>
       </div>
 
@@ -189,19 +191,19 @@ export function DocumentImport({
         <ImportPreview result={pairsResult} onDiscard={() => setPairsResult(null)} />
       )}
 
-      <section className="panel" aria-label="Generate examples with AI">
+      <section className="panel" aria-label={translate(locale, 'generateWithAi')}>
         <div className="panel-header">
-          <h3 className="tech-label">Generate with AI</h3>
+          <h3 className="tech-label">{translate(locale, 'generateWithAi')}</h3>
           <span className="font-mono text-xs tabular-nums text-ink-faint">
-            up to {fmtNum(chunks.length * perChunkNum)} examples
+            {translate(locale, 'documentExamplesCount').replace('{count}', fmtNum(chunks.length * perChunkNum))}
           </span>
         </div>
         <div className="flex flex-col gap-3 p-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <Label>Questions per chunk</Label>
+              <Label>{translate(locale, 'questionsPerChunk')}</Label>
               <Select value={perChunk} onValueChange={setPerChunk} disabled={running}>
-                <SelectTrigger aria-label="Questions per chunk">
+                <SelectTrigger aria-label={translate(locale, 'questionsPerChunk')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -214,13 +216,13 @@ export function DocumentImport({
               </Select>
             </div>
             <div>
-              <Label>Style</Label>
+              <Label>{translate(locale, 'generationStyle')}</Label>
               <Select
                 value={style}
                 onValueChange={(v) => setStyle(v as DocGenStyle)}
                 disabled={running}
               >
-                <SelectTrigger aria-label="Generation style">
+                <SelectTrigger aria-label={translate(locale, 'generationStyle')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -256,7 +258,7 @@ export function DocumentImport({
                 disabled={!normalized || !selection?.model}
               >
                 <Sparkles />
-                Generate
+                {translate(locale, 'generate')}
               </Button>
             </div>
           )}

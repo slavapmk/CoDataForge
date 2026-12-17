@@ -35,7 +35,7 @@ export function PresenceIndicator({ projectId }: { projectId: string }) {
     return () => { alive = false; window.clearInterval(timer); };
   }, [projectId, userId, activity]);
 
-  return <div className="flex items-center gap-1.5 px-2 text-xs text-ink-dim" aria-live="polite" aria-label="Project presence">
+  return <div className="flex items-center gap-1.5 px-2 text-xs text-ink-dim" aria-live="polite" aria-label={ru ? 'Участники проекта' : 'Project presence'}>
     <span className="size-1.5 rounded-full bg-ok" aria-hidden="true" />
     <span>{people.length} {ru ? 'в проекте' : 'here'}</span>
     <span className="hidden max-w-48 truncate sm:inline" title={people.map((p) => `${displayName(p)}: ${p.mode}`).join(', ')}>{people.map((p) => `${displayName(p)} (${p.mode === 'edit' ? (ru ? 'редактирует' : 'editing') : (ru ? 'смотрит' : 'viewing')}${p.conversation_id ? ` ${p.conversation_id.slice(0, 8)}` : ''})`).join(', ')}</span>

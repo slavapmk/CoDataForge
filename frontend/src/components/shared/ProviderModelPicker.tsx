@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select';
+import { preferredLocale, translate } from '@/lib/locale';
 
 export interface ProviderSelection {
   providerId: ProviderId;
@@ -31,6 +32,8 @@ export function ProviderModelPicker({
   value: ProviderSelection | null;
   onChange: (v: ProviderSelection | null) => void;
 }) {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const configs = useProviderConfigs();
   const enabled = (configs ?? []).filter((c) => c.enabled && (c.apiKey || c.id === 'ollama'));
 
@@ -47,11 +50,11 @@ export function ProviderModelPicker({
   if (configs && enabled.length === 0) {
     return (
       <div className="rounded-(--radius-control) border border-dashed border-hairline px-3 py-2.5 text-[13px] text-ink-dim">
-        No AI provider configured.{' '}
+        {t('noAiProvider')}{' '}
         <Link to="/settings" className="inline-flex items-center gap-1 text-accent hover:underline">
-          <Settings2 className="size-3.5" /> Add one in Settings
+          <Settings2 className="size-3.5" /> {t('addProviderInSettings')}
         </Link>
-        . Keys stay in your browser.
+        . {t('keysStayInBrowser')}
       </div>
     );
   }

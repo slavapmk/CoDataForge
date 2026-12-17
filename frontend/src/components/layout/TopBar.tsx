@@ -35,16 +35,18 @@ export function TopBar({ project }: { project: Project }) {
   const setTheme = useUiStore((s) => s.setTheme);
   const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
 
-  const themeLabel = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  const themeLabel = locale === 'ru'
+    ? theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'
+    : theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
 
   const handleUndo = () => {
     void undo().then((label) => {
-      if (label) toast(`Undid: ${label}`);
+      if (label) toast(locale === 'ru' ? `Отменено: ${label}` : `Undid: ${label}`);
     });
   };
   const handleRedo = () => {
     void redo().then((label) => {
-      if (label) toast(`Redid: ${label}`);
+      if (label) toast(locale === 'ru' ? `Повторено: ${label}` : `Redid: ${label}`);
     });
   };
 
@@ -54,29 +56,29 @@ export function TopBar({ project }: { project: Project }) {
         <h1 className="truncate text-[15px] font-semibold text-ink">{project.name}</h1>
         <TypeBadge type={project.datasetType} className="shrink-0" />
         <span className="shrink-0 font-mono text-xs tabular-nums text-ink-dim">
-          {fmtNum(counts?.[project.id])} examples
+          {fmtNum(counts?.[project.id])} {locale === 'ru' ? 'примеров' : 'examples'}
         </span>
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        <Button size="xs" variant="ghost" aria-label="Change language" onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
+        <Button size="xs" variant="ghost" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
         <JobIndicator />
-        <Tip label="Undo (Ctrl+Z)">
+        <Tip label={locale === 'ru' ? 'Отменить (Ctrl+Z)' : 'Undo (Ctrl+Z)'}>
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Undo"
+            aria-label={locale === 'ru' ? 'Отменить действие' : 'Undo'}
             disabled={!canUndo}
             onClick={handleUndo}
           >
             <Undo2 />
           </Button>
         </Tip>
-        <Tip label="Redo (Ctrl+Shift+Z)">
+        <Tip label={locale === 'ru' ? 'Повторить (Ctrl+Shift+Z)' : 'Redo (Ctrl+Shift+Z)'}>
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Redo"
+            aria-label={locale === 'ru' ? 'Повторить действие' : 'Redo'}
             disabled={!canRedo}
             onClick={handleRedo}
           >
@@ -87,7 +89,7 @@ export function TopBar({ project }: { project: Project }) {
         <Button
           variant="ghost"
           size="sm"
-          aria-label="Open command palette"
+          aria-label={locale === 'ru' ? 'Открыть палитру команд' : 'Open command palette'}
           onClick={() => setCommandPaletteOpen(true)}
         >
           <Search />
@@ -103,12 +105,12 @@ export function TopBar({ project }: { project: Project }) {
             {theme === 'dark' ? <Sun /> : <Moon />}
           </Button>
         </Tip>
-        <Tip label="View source on GitHub">
+        <Tip label={locale === 'ru' ? 'Исходный код на GitHub' : 'View source on GitHub'}>
           <a
             href={GITHUB_URL}
             target="_blank"
             rel="noreferrer"
-            aria-label="CoDataForge on GitHub"
+            aria-label={locale === 'ru' ? 'CoDataForge на GitHub' : 'CoDataForge on GitHub'}
             className="flex size-7 items-center justify-center rounded-(--radius-control) text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
           >
             <GitHubMark className="size-4" />

@@ -16,8 +16,10 @@ import { SyntheticSection } from '@/components/generate/SyntheticSection';
 import { EnhanceSection } from '@/components/generate/EnhanceSection';
 import { PreferenceSection } from '@/components/generate/PreferenceSection';
 import { JudgeSection } from '@/components/generate/JudgeSection';
+import { preferredLocale, translate } from '@/lib/locale';
 
 export function GeneratePage() {
+  const locale = preferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
   const [provider, setProvider] = useState<ProviderSelection | null>(null);
 
@@ -30,7 +32,7 @@ export function GeneratePage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-4xl flex-col gap-4 p-6">
         <header className="animate-rise" style={rise()}>
-          <h1 className="text-lg font-semibold text-ink">Generate</h1>
+          <h1 className="text-lg font-semibold text-ink">{translate(locale, 'pageGenerate')}</h1>
           <p className="mt-0.5 text-[13px] text-ink-dim">
             Synthetic data, enhancement, preference pairs and judging. Calls go straight from
             this browser to your provider.
@@ -40,8 +42,8 @@ export function GeneratePage() {
         <div className="animate-rise sticky top-0 z-20 -my-2 bg-bg py-2" style={rise()}>
           <section className="panel">
             <div className="panel-header">
-              <h2 className="tech-label">Model</h2>
-              <span className="text-xs text-ink-faint">Used by every section below.</span>
+              <h2 className="tech-label">{translate(locale, 'model')}</h2>
+              <span className="text-xs text-ink-faint">{translate(locale, 'modelUsedBelow')}</span>
             </div>
             <div className="p-3">
               <ProviderModelPicker value={provider} onChange={setProvider} />

@@ -26,6 +26,7 @@ import { Progress, Spinner } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { StatCard } from '@/components/analytics/StatCard';
 import { BarList, type BarListItem } from '@/components/analytics/BarList';
+import { preferredLocale, translate } from '@/lib/locale';
 import { Histogram, type HistogramBucket } from '@/components/analytics/Histogram';
 
 const NO_FILTERS: ExampleFilters = {};
@@ -91,6 +92,7 @@ function pctLabel(n: number, total: number): string {
 }
 
 export function AnalyticsPage() {
+  const locale = preferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
   const data = useFilteredExamples(projectId, NO_FILTERS, PAGE);
   const [computing, setComputing] = useState(false);
@@ -233,12 +235,12 @@ export function AnalyticsPage() {
       <div className="flex h-full items-center justify-center overflow-y-auto p-6">
         <EmptyState
           icon={BarChart3}
-          title="Nothing to measure yet"
-          description="Analytics light up once the dataset has examples. Import a file to see composition, token telemetry and coverage."
+          title={translate(locale, 'nothingToMeasure')}
+          description={translate(locale, 'analyticsEmptyHelp')}
           action={
             <Link to="../import" className={cn(buttonVariants({ variant: 'solid', size: 'sm' }))}>
               <Upload />
-              Import data
+              {translate(locale, 'importData')}
             </Link>
           }
           className="w-full max-w-xl"
@@ -297,34 +299,34 @@ export function AnalyticsPage() {
   const tokenSub =
     stats.untokenized > 0 ? (
       <>
-        <span className="font-mono tabular-nums">{fmtNum(stats.untokenized)} untokenized</span>
+        <span className="font-mono tabular-nums">{fmtNum(stats.untokenized)} {locale === 'ru' ? 'без токенов' : 'untokenized'}</span>
         <Button variant="solid" size="xs" onClick={handleComputeTokens} disabled={computing}>
           {computing ? (
             <Spinner className="size-3.5 border-accent-ink/30 border-t-accent-ink" />
           ) : (
             <Calculator />
           )}
-          Compute tokens
+          {translate(locale, 'computeTokens')}
         </Button>
       </>
     ) : (
       <span className="font-mono tabular-nums">
-        avg {fmtNum(stats.tokenized ? Math.round(stats.totalTokens / stats.tokenized) : null)} /
-        example
+        {translate(locale, 'average')} {fmtNum(stats.tokenized ? Math.round(stats.totalTokens / stats.tokenized) : null)} /
+        {translate(locale, 'exampleLabel')}
       </span>
     );
 
   const scoredSub =
     stats.scored > 0 ? (
       <>
-        <span>avg</span>
+        <span>{translate(locale, 'average')}</span>
         <HeatBadge score={stats.avgScore} />
         <span className="font-mono tabular-nums text-ink-faint">
           {fmtNum(stats.scored)}/{fmtNum(stats.count)}
         </span>
       </>
     ) : (
-      <span>not scored yet</span>
+      <span>{translate(locale, 'notScoredYet')}</span>
     );
 
   let riseIdx = 0;
@@ -335,14 +337,14 @@ export function AnalyticsPage() {
       <div className="mx-auto flex max-w-[1200px] flex-col gap-4 p-6">
         <header className="flex items-end justify-between gap-4">
           <div>
-            <h1 className="text-lg font-semibold text-ink">Analytics</h1>
+            <h1 className="text-lg font-semibold text-ink">{translate(locale, 'pageAnalytics')}</h1>
             <p className="mt-0.5 text-[13px] text-ink-dim">
-              Composition, token telemetry and coverage for this dataset.
+              {translate(locale, 'analyticsIntro')}
             </p>
           </div>
           {data.total > stats.count && (
             <p className="font-mono text-xs tabular-nums text-ink-faint">
-              measuring first {fmtNum(stats.count)} of {fmtNum(data.total)}
+              {translate(locale, 'measuringFirst')} {fmtNum(stats.count)} {translate(locale, 'ofTotal')} {fmtNum(data.total)}
             </p>
           )}
         </header>
@@ -352,37 +354,37 @@ export function AnalyticsPage() {
           <StatCard
             className="animate-rise"
             style={rise()}
-            label="Examples"
+            label={translate(locale, 'analyticsExamplesLabel')}
             value={fmtNum(stats.count)}
             sub={
               <span className="font-mono tabular-nums">
-                {fmtNum(stats.bySplit.train)} train · {fmtNum(stats.bySplit.validation)} val ·{' '}
-                {fmtNum(stats.bySplit.test)} test
+                {fmtNum(stats.bySplit.train)} {translate(locale, 'trainSplit')} · {fmtNum(stats.bySplit.validation)} {translate(locale, 'validationSplit')} ·{' '}
+                {fmtNum(stats.bySplit.test)} {translate(locale, 'testSplit')}
               </span>
             }
           />
           <StatCard
             className="animate-rise"
             style={rise()}
-            label="Total tokens"
+            label={translate(locale, 'totalTokens')}
             value={stats.tokenized > 0 ? fmtNum(stats.totalTokens) : '—'}
             sub={tokenSub}
           />
           <StatCard
             className="animate-rise"
             style={rise()}
-            label="Avg turns"
+            label={translate(locale, 'averageTurns')}
             value={stats.avgTurns.toFixed(1)}
             sub={
               <span className="font-mono tabular-nums">
-                {fmtNum(stats.totalMessages)} messages total
+                {fmtNum(stats.totalMessages)} {locale === 'ru' ? 'сообщений' : 'messages total'}
               </span>
             }
           />
           <StatCard
             className="animate-rise"
             style={rise()}
-            label="Scored"
+            label={translate(locale, 'scoredExamples')}
             value={pctLabel(stats.scored, stats.count)}
             sub={scoredSub}
           />
@@ -392,7 +394,7 @@ export function AnalyticsPage() {
         <div className="grid gap-4 md:grid-cols-3">
           <section className="panel animate-rise" style={rise()}>
             <div className="panel-header">
-              <h2 className="tech-label">By type</h2>
+              <h2 className="tech-label">{translate(locale, 'byType')}</h2>
             </div>
             <div className="p-3">
               <BarList items={typeItems} />
@@ -400,7 +402,7 @@ export function AnalyticsPage() {
           </section>
           <section className="panel animate-rise" style={rise()}>
             <div className="panel-header">
-              <h2 className="tech-label">By split</h2>
+              <h2 className="tech-label">{translate(locale, 'bySplit')}</h2>
             </div>
             <div className="p-3">
               <BarList items={splitItems} />
@@ -408,13 +410,13 @@ export function AnalyticsPage() {
           </section>
           <section className="panel animate-rise" style={rise()}>
             <div className="panel-header">
-              <h2 className="tech-label">Roles</h2>
+              <h2 className="tech-label">{translate(locale, 'roles')}</h2>
             </div>
             <div className="p-3">
               {roleItems.length > 0 ? (
                 <BarList items={roleItems} />
               ) : (
-                <p className="py-2 text-[13px] text-ink-faint">No messages yet.</p>
+                <p className="py-2 text-[13px] text-ink-faint">{translate(locale, 'noMessagesYet')}</p>
               )}
             </div>
           </section>
@@ -423,7 +425,7 @@ export function AnalyticsPage() {
         {/* 3 — token histogram */}
         <section className="panel animate-rise" style={rise()}>
           <div className="panel-header">
-            <h2 className="tech-label">Token distribution</h2>
+            <h2 className="tech-label">{translate(locale, 'tokenDistribution')}</h2>
             <span className="font-mono text-xs tabular-nums text-ink-faint">
               {fmtNum(stats.tokenized)} of {fmtNum(stats.count)} tokenized
             </span>
@@ -433,7 +435,7 @@ export function AnalyticsPage() {
               <Histogram buckets={stats.histogram} />
             ) : (
               <p className="py-8 text-center text-[13px] text-ink-faint">
-                No token counts yet. Run "Compute tokens" above to populate the histogram.
+                {translate(locale, 'noTokenCounts')}
               </p>
             )}
           </div>
@@ -446,7 +448,7 @@ export function AnalyticsPage() {
             style={rise()}
           >
             <div className="panel-header">
-              <h2 className="tech-label">Coverage</h2>
+              <h2 className="tech-label">{translate(locale, 'coverage')}</h2>
             </div>
             <div className="flex flex-col gap-2.5 p-3">
               {coverage.map(({ icon: Icon, label, count }) => (
@@ -471,9 +473,9 @@ export function AnalyticsPage() {
           {stats.scored > 0 && (
             <section className="panel animate-rise" style={rise()}>
               <div className="panel-header">
-                <h2 className="tech-label">Quality distribution</h2>
+                <h2 className="tech-label">{translate(locale, 'qualityDistribution')}</h2>
                 <span className="flex items-center gap-1.5 text-xs text-ink-faint">
-                  avg <HeatBadge score={stats.avgScore} />
+                  {translate(locale, 'average')} <HeatBadge score={stats.avgScore} />
                 </span>
               </div>
               <div className="p-3">
@@ -487,9 +489,9 @@ export function AnalyticsPage() {
         {tagItems.length > 0 && (
           <section className="panel animate-rise" style={rise()}>
             <div className="panel-header">
-              <h2 className="tech-label">Top tags</h2>
+              <h2 className="tech-label">{translate(locale, 'topTags')}</h2>
               <span className="font-mono text-xs tabular-nums text-ink-faint">
-                {fmtNum(stats.uniqueTags)} unique
+                {fmtNum(stats.uniqueTags)} {translate(locale, 'uniqueTags')}
               </span>
             </div>
             <div className="p-3">
