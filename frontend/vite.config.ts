@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 // GitHub Pages project site lives at https://<user>.github.io/dataforge/.
 // Hash routing means no 404 fallback tricks are needed.
 export default defineConfig(({ mode }) => ({
-  base: mode === 'production' ? (process.env.DATAFORGE_BASE ?? '/dataforge/') : '/',
+  base: mode === 'production' ? (process.env.DATAFORGE_BASE ?? '/') : '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

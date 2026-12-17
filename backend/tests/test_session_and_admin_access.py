@@ -1,12 +1,15 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+import asyncio
 import unittest
 
 from fastapi import HTTPException, Response
+from fastapi.responses import JSONResponse
 from starlette.requests import Request
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app.auth import current_session, digest, optional_session
-from app.main import require_project_access
+from app.auth import current_session, digest, optional_session, require_csrf
+from app.main import check_request_origin, require_project_access
 from app.models import Project, ProjectMember, User, UserSession
 
 
@@ -112,6 +115,113 @@ class AdminReadAccessTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as caught:
             require_project_access(db, project.id, admin, write=True)
         self.assertEqual(caught.exception.status_code, 403)
+
+
+class RequestOriginTests(unittest.TestCase):
+    def make_proxy_request(self, origin):
+        return Request(
+            {
+                "type": "http",
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "http",
+                "path": "/api/v1/auth/login",
+                "raw_path": b"/api/v1/auth/login",
+                "query_string": b"",
+                "headers": [
+                    (b"host", b"127.0.0.1:38080"),
+                    (b"origin", origin.encode()),
+                ],
+                # ProxyHeadersMiddleware has replaced the original NGINX peer.
+                "client": ("127.0.0.1", 0),
+                "server": ("api", 8000),
+            }
+        )
+
+    def test_accepts_same_origin_after_proxy_header_middleware(self):
+        check_request_origin(self.make_proxy_request("http://127.0.0.1:38080"))
+
+    def test_rejects_different_origin_after_proxy_header_middleware(self):
+        with self.assertRaises(HTTPException) as caught:
+            check_request_origin(self.make_proxy_request("https://attacker.example"))
+        self.assertEqual(caught.exception.status_code, 403)
+
+    def test_requires_origin_or_referer(self):
+        request = self.make_proxy_request("http://127.0.0.1:38080")
+        request.scope["headers"] = [(b"host", b"127.0.0.1:38080")]
+        with self.assertRaises(HTTPException) as caught:
+            check_request_origin(request)
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.detail["code"], "ORIGIN_REQUIRED")
+
+    def run_through_proxy_headers(self, peer, origin):
+        result = {}
+
+        async def app(scope, receive, send):
+            try:
+                check_request_origin(Request(scope))
+                response = JSONResponse({"ok": True})
+            except HTTPException as exc:
+                response = JSONResponse({"code": exc.detail["code"]}, status_code=exc.status_code)
+            await response(scope, receive, send)
+
+        middleware = ProxyHeadersMiddleware(app, trusted_hosts=["172.30.0.5"])
+        scope = {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/v1/auth/login",
+            "raw_path": b"/api/v1/auth/login",
+            "query_string": b"",
+            "headers": [
+                (b"host", b"dataset.example"),
+                (b"origin", origin.encode()),
+                (b"x-forwarded-proto", b"https"),
+                (b"x-forwarded-for", b"203.0.113.10"),
+            ],
+            "client": (peer, 12345),
+            "server": ("api", 8000),
+        }
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                result["status"] = message["status"]
+            elif message["type"] == "http.response.body":
+                result["body"] = message.get("body", b"")
+
+        asyncio.run(middleware(scope, receive, send))
+        return result
+
+    def test_https_origin_is_allowed_when_forwarded_scheme_is_from_trusted_proxy(self):
+        result = self.run_through_proxy_headers("172.30.0.5", "https://dataset.example")
+        self.assertEqual(result["status"], 200)
+
+    def test_untrusted_peer_cannot_set_forwarded_https_scheme(self):
+        result = self.run_through_proxy_headers("172.30.0.99", "https://dataset.example")
+        self.assertEqual(result["status"], 403)
+        self.assertIn(b"ORIGIN_INVALID", result["body"])
+
+
+class BootstrapCsrfTests(unittest.TestCase):
+    def setUp(self):
+        self.user = SimpleNamespace(id="admin-1", role="admin", must_change_credentials=True)
+        self.session = SimpleNamespace(csrf_hash=digest("valid-token"))
+
+    def test_bootstrap_dependency_rejects_missing_csrf(self):
+        with self.assertRaises(HTTPException) as caught:
+            require_csrf((self.user, self.session), None)
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.detail["code"], "CSRF_INVALID")
+
+    def test_bootstrap_dependency_rejects_invalid_csrf(self):
+        with self.assertRaises(HTTPException) as caught:
+            require_csrf((self.user, self.session), "invalid-token")
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.detail["code"], "CSRF_INVALID")
 
 
 if __name__ == "__main__":

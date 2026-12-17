@@ -50,12 +50,12 @@ def check_request_origin(request: Request) -> None:
         raise HTTPException(403, detail={"code": "ORIGIN_REQUIRED", "message": "Origin or Referer is required"})
     from urllib.parse import urlsplit
     supplied = urlsplit(origin)
+    # Uvicorn's ProxyHeadersMiddleware has already rewritten the client address
+    # by the time this endpoint runs. Use the request Host, which the frontend
+    # proxy preserves, and the request scheme, which Uvicorn only forwards from
+    # CDF_TRUSTED_PROXY_IPS.
     host = request.headers.get("host", "")
     scheme = request.url.scheme
-    peer = request.client.host if request.client else ""
-    if peer in {item.strip() for item in settings.trusted_proxy_ips.split(",") if item.strip()}:
-        host = request.headers.get("x-forwarded-host") or host
-        scheme = request.headers.get("x-forwarded-proto") or scheme
     if supplied.netloc.lower() != host.lower() or supplied.scheme.lower() != scheme.lower():
         raise HTTPException(403, detail={"code": "ORIGIN_INVALID", "message": "Cross-origin request rejected"})
 
