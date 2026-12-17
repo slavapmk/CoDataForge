@@ -3,7 +3,7 @@
  * Also exports the shared brand + GitHub marks used by the workbench chrome.
  */
 import { Link, NavLink } from 'react-router-dom';
-import { Moon, Sun } from 'lucide-react';
+import { FolderKanban, Moon, Settings2, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Tip } from '@/components/ui/Tooltip';
 import { useUiStore } from '@/lib/store';
@@ -38,7 +38,7 @@ export function GitHubMark({ className }: { className?: string }) {
 
 function navLinkClass(isActive: boolean): string {
   return cn(
-    'rounded-(--radius-control) px-2.5 py-1 text-[13px] font-medium transition-colors duration-100',
+    'rounded-(--radius-control) px-2.5 py-1 text-[13px] font-medium transition-colors duration-100 max-[360px]:px-1',
     isActive ? 'text-accent' : 'text-ink-dim hover:bg-surface-3 hover:text-ink',
   );
 }
@@ -52,22 +52,24 @@ export function SiteHeader() {
     : theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
 
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-surface px-4">
-      <Link to="/" className="flex items-center gap-2" aria-label={locale === 'ru' ? 'CoDataForge: главная страница' : 'CoDataForge home'}>
+    <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-surface px-4 max-[420px]:px-2">
+      <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2 max-[420px]:gap-1.5" aria-label={locale === 'ru' ? 'CoDataForge: главная страница' : 'CoDataForge home'}>
         <BrandMark className="size-5" />
         <span className="text-sm font-semibold tracking-tight text-ink">CoDataForge</span>
-        <span className="tech-label mt-px">v2</span>
+        <span className="tech-label mt-px max-[420px]:hidden">v2</span>
       </Link>
 
-      <nav aria-label={locale === 'ru' ? 'Основная навигация' : 'Primary'} className="flex items-center gap-0.5">
+      <nav aria-label={locale === 'ru' ? 'Основная навигация' : 'Primary'} className="flex shrink-0 items-center gap-0.5 max-[360px]:gap-0">
         <Button size="xs" variant="ghost" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
         <NavLink to="/" end className={({ isActive }) => navLinkClass(isActive)}>
-          {translate(locale, 'projects')}
+          <FolderKanban className="hidden size-4 max-[420px]:block" aria-hidden="true" />
+          <span className="max-[420px]:sr-only">{translate(locale, 'projects')}</span>
         </NavLink>
         <NavLink to="/settings" className={({ isActive }) => navLinkClass(isActive)}>
-          {translate(locale, 'settings')}
+          <Settings2 className="hidden size-4 max-[420px]:block" aria-hidden="true" />
+          <span className="max-[420px]:sr-only">{translate(locale, 'settings')}</span>
         </NavLink>
-        <div className="mx-1.5 h-4 w-px bg-hairline" aria-hidden="true" />
+        <div className="mx-1.5 h-4 w-px bg-hairline max-[420px]:hidden" aria-hidden="true" />
         <Tip label={themeLabel}>
           <Button
             variant="ghost"

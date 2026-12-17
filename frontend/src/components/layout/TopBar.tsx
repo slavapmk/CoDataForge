@@ -51,16 +51,16 @@ export function TopBar({ project }: { project: Project }) {
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-surface px-3">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <h1 className="truncate text-[15px] font-semibold text-ink">{project.name}</h1>
+    <header className="flex h-12 min-w-0 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-surface px-3 max-[420px]:gap-1 max-[420px]:px-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 max-[420px]:gap-1">
+        <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink max-[420px]:text-xs">{project.name}</h1>
         <TypeBadge type={project.datasetType} className="shrink-0" />
-        <span className="shrink-0 font-mono text-xs tabular-nums text-ink-dim">
+        <span className="shrink-0 font-mono text-xs tabular-nums text-ink-dim max-[420px]:hidden">
           {fmtNum(counts?.[project.id])} {locale === 'ru' ? 'примеров' : 'examples'}
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 max-[420px]:gap-0">
         <Button size="xs" variant="ghost" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
         <JobIndicator />
         <Tip label={locale === 'ru' ? 'Отменить (Ctrl+Z)' : 'Undo (Ctrl+Z)'}>
@@ -85,7 +85,7 @@ export function TopBar({ project }: { project: Project }) {
             <Redo2 />
           </Button>
         </Tip>
-        <div className="mx-1 h-4 w-px bg-hairline" aria-hidden="true" />
+        <div className="mx-1 h-4 w-px bg-hairline max-[420px]:hidden" aria-hidden="true" />
         <Button
           variant="ghost"
           size="sm"
@@ -93,7 +93,7 @@ export function TopBar({ project }: { project: Project }) {
           onClick={() => setCommandPaletteOpen(true)}
         >
           <Search />
-          <Kbd>{PALETTE_HINT}</Kbd>
+          <span className="max-[420px]:hidden"><Kbd>{PALETTE_HINT}</Kbd></span>
         </Button>
         <Tip label={themeLabel}>
           <Button
@@ -105,17 +105,19 @@ export function TopBar({ project }: { project: Project }) {
             {theme === 'dark' ? <Sun /> : <Moon />}
           </Button>
         </Tip>
-        <Tip label={locale === 'ru' ? 'Исходный код на GitHub' : 'View source on GitHub'}>
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={locale === 'ru' ? 'CoDataForge на GitHub' : 'CoDataForge on GitHub'}
-            className="flex size-7 items-center justify-center rounded-(--radius-control) text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
-          >
-            <GitHubMark className="size-4" />
-          </a>
-        </Tip>
+        <div className="max-[420px]:hidden">
+          <Tip label={locale === 'ru' ? 'Исходный код на GitHub' : 'View source on GitHub'}>
+            <a
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={locale === 'ru' ? 'CoDataForge на GitHub' : 'CoDataForge on GitHub'}
+              className="flex size-7 items-center justify-center rounded-(--radius-control) text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
+            >
+              <GitHubMark className="size-4" />
+            </a>
+          </Tip>
+        </div>
       </div>
     </header>
   );
