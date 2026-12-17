@@ -1,0 +1,878 @@
+openapi: 3.1.0
+info:
+  title: CoDataForge API
+  version: 1.0.0
+  description: >-
+    Versioned HTTP contract. Mutations require an authenticated session cookie and
+    X-CSRF-Token. Conversation writes require lease_token and expected_version.
+servers:
+  - url: /api/v1
+tags:
+  - name: accounts
+  - name: projects
+  - name: conversations
+paths:
+  /auth/register:
+    post:
+      tags: [accounts]
+      summary: Register a unique login and password
+      description: Requires same-origin Origin or Referer. Login attempts are rate limited by client address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Credentials'}
+      responses:
+        '201': {description: Account created and signed in, content: {application/json: {schema: {$ref: '#/components/schemas/SessionResult'}}}}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /auth/login:
+    post:
+      tags: [accounts]
+      summary: Create a revocable server session
+      description: Requires same-origin Origin or Referer. Login attempts are rate limited by client address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Credentials'}
+      responses:
+        '200': {description: Session created; sets HttpOnly cdf_session and readable csrf_token cookies, content: {application/json: {schema: {$ref: '#/components/schemas/SessionResult'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    patch:
+      tags: [accounts]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginChange'}}}}
+      responses: {'200': {description: Login changed and CSRF token rotated}, '409': {$ref: '#/components/responses/Conflict'}}
+  /auth/logout:
+    post:
+      tags: [accounts]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      responses:
+        '204': {description: Session revoked}
+  /auth/me:
+    get:
+      tags: [accounts]
+      responses:
+        '200': {description: Current account, refreshed CSRF token and session, content: {application/json: {schema: {$ref: '#/components/schemas/SessionResult'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/preferences:
+    patch:
+      tags: [accounts]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Preferences'}}}}
+      responses: {'200': {description: Account preferences saved}}
+  /auth/sessions:
+    get:
+      tags: [accounts]
+      security: [{SessionCookie: []}]
+      responses: {'200': {description: Active sessions for this account, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SessionInfo'}}}}}}
+  /auth/sessions/{session_id}:
+    delete:
+      tags: [accounts]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: session_id, required: true, schema: {type: string}} , {$ref: '#/components/parameters/CsrfHeader'}]
+      responses: {'204': {description: Session revoked}}
+  /auth/password:
+    post:
+      tags: [accounts]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordChange'}}}}
+      responses: {'200': {description: Password changed; other sessions revoked}}
+  /admin/users/{user_id}/sessions:
+    get:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: user_id, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Active sessions for selected account, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SessionInfo'}}}}}}
+  /admin/users/{user_id}/sessions/{session_id}:
+    delete:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: user_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: session_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      responses: {'204': {description: Selected user session revoked}}
+  /auth/account:
+    delete:
+      tags: [accounts]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      responses: {'204': {description: Account deleted and projects reassigned or moved to server trash}}
+  /admin/users:
+    get:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      responses: {'200': {description: Accounts and activation states}}
+  /admin/settings/registration:
+    get:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      responses: {'200': {description: Current registration setting, content: {application/json: {schema: {$ref: '#/components/schemas/RegistrationSetting'}}}}}
+    put:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RegistrationSetting'}}}}
+      responses: {'200': {description: Registration setting changed}}
+  /admin/users/{user_id}/block:
+    patch:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: user_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BlockUser'}}}}
+      responses: {'200': {description: Account block state changed}, '409': {$ref: '#/components/responses/Conflict'}}
+  /admin/users/{user_id}:
+    delete:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: user_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/CsrfHeader'}]
+      responses: {'204': {description: Account deleted with project succession}, '409': {$ref: '#/components/responses/Conflict'}}
+  /admin/trash/projects:
+    get:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      responses: {'200': {description: Projects without an owner}}
+  /admin/trash/projects/{project_id}/restore:
+    post:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: project_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OwnerTransfer'}}}}
+      responses: {'200': {description: Project restored to a selected owner}}
+  /admin/trash/projects/{project_id}:
+    delete:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: confirm, required: true, schema: {type: boolean, enum: [true]}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      responses: {'204': {description: Orphaned project permanently deleted}}
+  /admin/trash/projects/{project_id}/conversations:
+    get:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: cursor, schema: {type: string}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses: {'200': {description: Orphaned project conversations, content: {application/json: {schema: {$ref: '#/components/schemas/ConversationPage'}}}}}
+  /admin/trash/projects/{project_id}/conversations/{conversation_id}:
+    get:
+      tags: [admin]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: conversation_id, required: true, schema: {type: string, format: uuid}}
+      responses: {'200': {description: Orphaned conversation detail, content: {application/json: {schema: {$ref: '#/components/schemas/Conversation'}}}}}
+  /auth/credentials/bootstrap:
+    patch:
+      tags: [accounts]
+      summary: Replace one-time administrator credentials
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/BootstrapCredentials'}}}
+      responses:
+        '200': {description: Credentials changed and temporary session revoked}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /projects:
+    get:
+      tags: [projects]
+      description: Administrators can read all active projects. Their returned project role is reader, so write operations remain unavailable.
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: query, name: cursor, schema: {type: string}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses: {'200': {description: Cursor page of projects, content: {application/json: {schema: {$ref: '#/components/schemas/ProjectPage'}}}}}
+    post:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProjectInput'}}}}
+      responses: {'201': {description: Project created, content: {application/json: {schema: {$ref: '#/components/schemas/Project'}}}}}
+  /projects/{project_id}:
+    parameters:
+      - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+    get:
+      tags: [projects]
+      description: Administrators can read active project details as readers. When a share token is supplied, its access role takes precedence.
+      security: [{SessionCookie: []}, {}]
+      parameters: [{$ref: '#/components/parameters/ShareHeader'}]
+      responses: {'200': {description: Project details, content: {application/json: {schema: {$ref: '#/components/schemas/Project'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {description: Not found}}
+    patch:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfHeader'}
+        - {in: header, name: If-Match, required: true, schema: {type: string, pattern: '^[0-9]+$'}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProjectPatch'}}}}
+      responses: {'200': {description: Project settings updated}, '403': {$ref: '#/components/responses/Forbidden'}, '409': {$ref: '#/components/responses/Conflict'}}
+    delete:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfHeader'}
+        - {in: header, name: If-Match, required: true, schema: {type: string, pattern: '^[0-9]+$'}}
+      responses: {'204': {description: Project moved to trash}, '403': {$ref: '#/components/responses/Forbidden'}, '409': {$ref: '#/components/responses/Conflict'}}
+  /project-trash:
+    get:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      responses: {'200': {description: Project trash visible to owner and co-owner}}
+  /project-trash/{project_id}/restore:
+    post:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: project_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/CsrfHeader'}]
+      responses: {'200': {description: Project restored by owner or co-owner}}
+  /projects/{project_id}/permanent:
+    delete:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: confirm, required: true, schema: {type: boolean, enum: [true]}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      responses: {'204': {description: Trashed project permanently deleted}, '400': {description: Explicit confirmation required}}
+  /projects/{project_id}/members:
+    parameters:
+      - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+    get:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      responses: {'200': {description: Project members and roles, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Member'}}}}}}
+    post:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MemberInput'}}}}
+      responses: {'201': {description: Member created or role changed, content: {application/json: {schema: {$ref: '#/components/schemas/Member'}}}}, '404': {description: Account not found}}
+  /projects/{project_id}/members/{member_user_id}:
+    delete:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: member_user_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      responses: {'204': {description: Membership revoked}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /projects/{project_id}/owner:
+    post:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OwnerTransfer'}}}}
+      responses: {'200': {description: Ownership transferred}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /projects/{project_id}/shares:
+    get:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: project_id, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Active and revoked share links}}
+    post:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: project_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ShareCreate'}}}}
+      responses: {'201': {description: Share created; raw token is returned once}}
+  /projects/{project_id}/shares/{share_id}:
+    delete:
+      tags: [projects]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: share_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      responses: {'204': {description: Share revoked}}
+  /projects/{project_id}/presence:
+    get:
+      tags: [projects]
+      security: [{SessionCookie: []}, {}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      responses: {'200': {description: Project participants active in the past two minutes, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/PresenceOut'}}}}}}
+    post:
+      tags: [projects]
+      security: [{SessionCookie: []}, {}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Presence'}}}}
+      responses: {'200': {description: Presence heartbeat saved, content: {application/json: {schema: {$ref: '#/components/schemas/PresenceOut'}}}}}
+  /projects/{project_id}/conversations:
+    get:
+      tags: [conversations]
+      security: [{SessionCookie: []}, {}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: cursor, schema: {type: string, nullable: true}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: status, schema: {type: string, enum: [draft, review, ready]}}
+        - {in: query, name: q, schema: {type: string}}
+        - {in: query, name: include_trash, schema: {type: boolean, default: false}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      responses: {'200': {description: Cursor-paged conversation summaries, content: {application/json: {schema: {$ref: '#/components/schemas/ConversationPage'}}}}}
+    post:
+      tags: [conversations]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfHeader'}
+        - {in: header, name: X-Tab-ID, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/ConversationCreate'}}}}
+      responses:
+        '201': {description: Conversation and lease created atomically, content: {application/json: {schema: {$ref: '#/components/schemas/Conversation'}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /projects/{project_id}/conversations/bulk:
+    post:
+      tags: [conversations]
+      summary: Apply independent, version-checked operations to selected conversations
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BulkConversationsRequest'}
+      responses:
+        '200': {description: Per-conversation updated or skipped outcomes, content: {application/json: {schema: {$ref: '#/components/schemas/BulkConversationsOut'}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {description: Invalid operation, missing required values, or unconfirmed trash}
+  /projects/{project_id}/conversations/{conversation_id}:
+    parameters:
+      - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+      - {in: path, name: conversation_id, required: true, schema: {type: string, format: uuid}}
+    get:
+      tags: [conversations]
+      security: [{SessionCookie: []}, {}]
+      parameters: [{$ref: '#/components/parameters/ShareHeader'}]
+      responses: {'200': {description: Conversation detail, content: {application/json: {schema: {$ref: '#/components/schemas/Conversation'}}}}, '403': {$ref: '#/components/responses/Forbidden'}}
+    patch:
+      tags: [conversations]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CsrfHeader'}
+        - {in: header, name: X-Tab-ID, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConversationWrite'}
+      responses:
+        '200': {description: Saved conversation and incremented version}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '423': {description: Lease is missing, expired, or belongs to another tab}
+  /projects/{project_id}/conversations/{conversation_id}/lease:
+    post:
+      tags: [conversations]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: conversation_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+        - {in: header, name: X-Tab-ID, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/LeaseRequest'}}}}
+      responses: {'200': {description: Lease acquired or renewed, content: {application/json: {schema: {$ref: '#/components/schemas/Lease'}}}}, '423': {description: Lease busy}}
+    delete:
+      tags: [conversations]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: conversation_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+        - {in: header, name: X-Tab-ID, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LeaseRelease'}}}}
+      responses: {'204': {description: Lease released}}
+  /projects/{project_id}/conversations/{conversation_id}/history:
+    get:
+      tags: [conversations]
+      description: Administrators may read history in their authenticated account context. A view share token remains limited to the current conversation state.
+      security: [{SessionCookie: []}, {}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: conversation_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      responses: {'200': {description: History with author snapshots, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/HistoryEntry'}}}}}}
+  /projects/{project_id}/conversations/{conversation_id}/restore:
+    post:
+      tags: [conversations]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: conversation_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+        - {in: header, name: X-Tab-ID, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RestoreRequest'}}}}
+      responses: {'200': {description: Historical content restored as a new version, content: {application/json: {schema: {$ref: '#/components/schemas/Conversation'}}}}, '409': {$ref: '#/components/responses/Conflict'}}
+  /projects/{project_id}/conversations/{conversation_id}/untrash:
+    post:
+      tags: [conversations]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: conversation_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      responses: {'200': {description: Trashed conversation restored}}
+  /projects/{project_id}/conversations/{conversation_id}/permanent:
+    delete:
+      tags: [conversations]
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: conversation_id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: confirm, required: true, schema: {type: boolean, enum: [true]}}
+        - {$ref: '#/components/parameters/CsrfHeader'}
+      responses: {'204': {description: Trashed conversation permanently deleted}}
+  /projects/{project_id}/uploads:
+    post:
+      tags: [jobs]
+      security: [{SessionCookie: []}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      requestBody:
+        required: true
+        content: {multipart/form-data: {schema: {type: object, required: [file], properties: {file: {type: string, format: binary}}}}}
+      responses: {'201': {description: Upload staged but not yet accepted, content: {application/json: {schema: {$ref: '#/components/schemas/Upload'}}}}, '413': {description: Upload too large}}
+  /projects/{project_id}/jobs:
+    post:
+      tags: [jobs]
+      security: [{SessionCookie: []}, {}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}, {$ref: '#/components/parameters/ShareHeader'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/JobCreate'}}}}
+      responses: {'202': {description: Accepted durable job, content: {application/json: {schema: {$ref: '#/components/schemas/Job'}}}}, '409': {$ref: '#/components/responses/Conflict'}}
+  /jobs/{job_id}:
+    get:
+      tags: [jobs]
+      security: [{SessionCookie: []}, {}]
+      parameters: [{in: path, name: job_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/ShareHeader'}]
+      responses: {'200': {description: Job state}, '404': {description: Job not found}}
+  /jobs/{job_id}/cancel:
+    post:
+      tags: [jobs]
+      security: [{SessionCookie: []}]
+      parameters: [{in: path, name: job_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/CsrfHeader'}]
+      responses: {'200': {description: Cancellation requested}}
+  /jobs/{job_id}/report:
+    get:
+      tags: [jobs]
+      security: [{SessionCookie: []}, {}]
+      parameters:
+        - {in: path, name: job_id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: cursor, schema: {type: integer, minimum: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      responses: {'200': {description: Paginated issue report, content: {application/json: {schema: {$ref: '#/components/schemas/JobReport'}}}}}
+  /jobs/{job_id}/report/download:
+    get:
+      tags: [jobs]
+      security: [{SessionCookie: []}, {}]
+      parameters: [{in: path, name: job_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/ShareHeader'}]
+      responses: {'200': {description: Full report JSON}}
+  /jobs/{job_id}/artifact:
+    get:
+      tags: [jobs]
+      security: [{SessionCookie: []}, {}]
+      parameters: [{in: path, name: job_id, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/ShareHeader'}]
+      responses: {'200': {description: Artifact download after access recheck}, '404': {description: Pending or expired artifact}}
+components:
+  parameters:
+    CsrfHeader:
+      in: header
+      name: X-CSRF-Token
+      required: true
+      schema: {type: string}
+    ShareHeader:
+      in: header
+      name: X-Share-Token
+      required: false
+      schema: {type: string}
+  securitySchemes:
+    SessionCookie: {type: apiKey, in: cookie, name: cdf_session}
+  schemas:
+    ShareCreate:
+      type: object
+      required: [label, role, expires_days]
+      properties:
+        label: {type: string, maxLength: 160}
+        role: {type: string, enum: [view, edit]}
+        expires_days: {type: integer, minimum: 1, maximum: 90}
+        allow_export: {type: boolean, default: false}
+    Presence:
+      type: object
+      required: [tab_id]
+      properties:
+        tab_id: {type: string, maxLength: 128}
+        guest_id: {type: [string, 'null']}
+        display_name: {type: string, maxLength: 64}
+        mode: {type: string, enum: [view, edit]}
+        conversation_id: {type: [string, 'null'], format: uuid}
+    PresenceOut:
+      type: object
+      required: [id, user_id, guest_id, display_name, mode, conversation_id, last_seen_at]
+      properties:
+        id: {type: string, format: uuid}
+        user_id: {type: [string, 'null'], format: uuid}
+        guest_id: {type: [string, 'null'], description: Tab-scoped anonymous visitor identifier}
+        display_name: {type: string}
+        mode: {type: string, enum: [view, edit]}
+        conversation_id: {type: [string, 'null'], format: uuid}
+        last_seen_at: {type: string, format: date-time}
+    PresenceEntry:
+      type: object
+      required: [id, display_name, mode, last_seen_at]
+      properties:
+        id: {type: string, format: uuid}
+        user_id: {type: [string, 'null'], format: uuid}
+        guest_id: {type: [string, 'null'], description: Tab-scoped identity for anonymous visitors}
+        display_name: {type: string}
+        mode: {type: string, enum: [view, edit]}
+        conversation_id: {type: [string, 'null'], format: uuid}
+        last_seen_at: {type: string, format: date-time}
+    Share:
+      type: object
+      required: [id, project_id, label, role, allow_export, expires_at]
+      properties:
+        id: {type: string, format: uuid}
+        project_id: {type: string, format: uuid}
+        label: {type: string}
+        role: {type: string, enum: [view, edit]}
+        allow_export: {type: boolean}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: [string, 'null'], format: date-time}
+        token: {type: [string, 'null'], description: Raw secret returned only on creation}
+    JobCreate:
+      type: object
+      required: [kind, idempotency_key]
+      properties:
+        kind: {type: string, enum: [import, export]}
+        options:
+          type: object
+          properties:
+            format: {type: string, enum: [json, jsonl, axolotl, trl, llama-factory, ms-swift, unsloth, openai-ft, alpaca, sharegpt]}
+            dataset_type: {type: string, enum: [sft, dpo, kto, rl]}
+            statuses: {type: array, items: {type: string, enum: [draft, review, ready]}, default: [ready]}
+            conversation_ids: {type: array, maxItems: 10000, items: {type: string, format: uuid, maxLength: 36}}
+            split_files: {type: boolean}
+            include_reasoning: {type: boolean}
+            strip_prior_thinking: {type: boolean}
+            include_system: {type: boolean}
+            target_model_id: {type: string, maxLength: 256, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$'}
+            target_model_hf_id: {type: string, maxLength: 256, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$'}
+            template_family: {type: string, enum: [chatml, kimi-chatml, llama3, llama4, gemma, mistral-tekken, deepseek, harmony, glm, granite, phi4, phi4-mini]}
+            reasoning_style: {type: [string, 'null'], enum: [inline, harmony], description: Omit or set null to use inline <think> delimiters and receive a warning when reasoning is present}
+            think_delimiters: {type: array, minItems: 2, maxItems: 2, items: {type: string, maxLength: 32}}
+            max_length: {type: integer, minimum: 128, maximum: 32768, default: 4096}
+        idempotency_key: {type: string, minLength: 8, maxLength: 128}
+        upload_id: {type: [string, 'null'], format: uuid}
+    Job:
+      type: object
+      required: [id, project_id, kind, state, progress, report, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        project_id: {type: string, format: uuid}
+        kind: {type: string, enum: [import, export]}
+        state: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
+        progress: {type: integer, minimum: 0, maximum: 100}
+        report:
+          type: object
+          properties:
+            error_count: {type: integer, minimum: 0}
+            errors:
+              type: array
+              description: Inline capped errors; use the report endpoint for the complete report
+              items:
+                type: object
+                required: [row, code, message]
+                properties:
+                  row: {type: integer, minimum: 1}
+                  code: {type: string}
+                  message: {type: string}
+            warnings:
+              type: array
+              items:
+                type: object
+                required: [code, detail]
+                properties:
+                  code: {type: string, enum: [ALPACA_DPO_REJECTED_DROPPED, TOOLS_FLATTENED, TOOL_CALL_IDS_DROPPED, LOSS_MASKS_DROPPED, ROLE_BOUNDARIES_FLATTENED, MULTITURN_COLLAPSED, REASONING_INLINE_OR_DROPPED, REASONING_STYLE_DEFAULTED, REJECTED_TEXT_FLATTENED, MODEL_TEMPLATE_REVIEW, REWARD_FUNCTION_REQUIRED, UNSLOTH_SPLITS_IGNORED]}
+                  detail: {type: string}
+        error_code: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+    Upload:
+      type: object
+      required: [id, filename, size_bytes, state]
+      properties:
+        id: {type: string, format: uuid}
+        filename: {type: string}
+        size_bytes: {type: integer}
+        state: {type: string, enum: [staged, accepted]}
+    JobReport:
+      type: object
+      required: [error_count, errors, next_cursor]
+      properties:
+        error_count: {type: integer}
+        errors: {type: array, items: {type: object}}
+        next_cursor: {type: [integer, 'null']}
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 160}
+        description: {type: string, maxLength: 10000}
+        dataset_type: {type: string, enum: [sft, dpo, kto, rl]}
+        target_model_id: {type: string, maxLength: 256}
+    Project:
+      type: object
+      required: [id, name, description, dataset_type, target_model_id, owner_id, created_at, updated_at, my_role, version]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        dataset_type: {type: string, enum: [sft, dpo, kto, rl]}
+        target_model_id: {type: string}
+        owner_id: {type: [string, 'null'], format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        my_role: {type: string, enum: [owner, co_owner, editor, reader]}
+        version: {type: integer}
+    ProjectPatch:
+      type: object
+      properties:
+        name: {type: string, minLength: 1, maxLength: 160}
+        description: {type: string, maxLength: 10000}
+        dataset_type: {type: string, enum: [sft, dpo, kto, rl]}
+        target_model_id: {type: string, maxLength: 256}
+    ConversationCreate:
+      type: object
+      properties:
+        status: {type: string, enum: [draft]}
+        data: {type: object, additionalProperties: true}
+    Conversation:
+      type: object
+      required: [id, project_id, status, version, data, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        project_id: {type: string, format: uuid}
+        status: {type: string, enum: [draft, review, ready]}
+        version: {type: integer}
+        data: {type: object, additionalProperties: true, description: Canonical DataForge example JSON}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        lease_token: {type: string, description: Returned only by atomic create or lease acquisition}
+    ConversationSummary:
+      type: object
+      required: [id, project_id, status, version, type, preview, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        project_id: {type: string, format: uuid}
+        status: {type: string}
+        version: {type: integer}
+        type: {type: string}
+        preview: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    ConversationPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ConversationSummary'}}
+        next_cursor: {type: [string, 'null']}
+    Lease:
+      type: object
+      required: [lease_token, expires_at, version]
+      properties:
+        lease_token: {type: string}
+        expires_at: {type: string, format: date-time}
+        version: {type: integer}
+    LeaseRequest:
+      type: object
+      properties:
+        lease_token: {type: [string, 'null'], description: Omit to acquire after expiry; supply exact current token to renew}
+    LeaseRelease:
+      type: object
+      required: [lease_token]
+      properties:
+        lease_token: {type: string}
+    RestoreRequest:
+      type: object
+      required: [version, lease_token, expected_version]
+      properties:
+        version: {type: integer}
+        lease_token: {type: string}
+        expected_version: {type: integer}
+    BulkConversationItem:
+      type: object
+      required: [id, expected_version]
+      properties:
+        id: {type: string, format: uuid}
+        expected_version: {type: integer, minimum: 1}
+    BulkConversationsRequest:
+      type: object
+      required: [operation, items]
+      properties:
+        operation: {type: string, enum: [tags, split, trash]}
+        items: {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/BulkConversationItem'}}
+        confirm: {type: boolean, default: false, description: Must be true for trash}
+        add_tags: {type: array, maxItems: 100, items: {type: string}}
+        remove_tags: {type: array, maxItems: 100, items: {type: string}}
+        split: {type: string, enum: [train, validation, test]}
+      description: Tags requires add_tags or remove_tags; split requires split; trash requires confirm true. Access, share validity, expected version, and active lease are checked per item.
+    BulkConversationResult:
+      type: object
+      required: [id, state, reason_code, current_version]
+      properties:
+        id: {type: string, format: uuid}
+        state: {type: string, enum: [updated, skipped]}
+        reason_code: {type: [string, 'null'], enum: [NOT_FOUND, IN_TRASH, VERSION_CONFLICT, LEASE_BUSY, PROJECT_FORBIDDEN, null], description: Machine-readable skip reason; null when updated}
+        current_version: {type: [integer, 'null']}
+    BulkConversationsOut:
+      type: object
+      required: [results, updated, skipped]
+      properties:
+        results: {type: array, items: {$ref: '#/components/schemas/BulkConversationResult'}}
+        updated: {type: integer}
+        skipped: {type: integer}
+    HistoryEntry:
+      type: object
+      required: [version, status, data, author_user_id, author_label, created_at]
+      properties:
+        version: {type: integer}
+        status: {type: string}
+        data: {type: object, additionalProperties: true}
+        author_user_id: {type: string, format: uuid}
+        author_label: {type: string}
+        created_at: {type: string, format: date-time}
+    ProjectPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Project'}}
+        next_cursor: {type: [string, 'null']}
+    MemberInput:
+      type: object
+      required: [login, role]
+      properties:
+        login: {type: string}
+        role: {type: string, enum: [co_owner, editor, reader]}
+    Member:
+      type: object
+      required: [user_id, login, role]
+      properties:
+        user_id: {type: string, format: uuid}
+        login: {type: string}
+        role: {type: string, enum: [owner, co_owner, editor, reader]}
+    Credentials:
+      type: object
+      required: [login, password]
+      properties:
+        login: {type: string, minLength: 1, maxLength: 64}
+        password: {type: string, minLength: 1, maxLength: 256, format: password}
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: {type: string, format: password}
+        new_password: {type: string, minLength: 12, maxLength: 256, format: password}
+    LoginChange:
+      type: object
+      required: [current_password, login]
+      properties:
+        current_password: {type: string, format: password}
+        login: {type: string, minLength: 1, maxLength: 64}
+    BlockUser:
+      type: object
+      required: [blocked]
+      properties:
+        blocked: {type: boolean}
+    RegistrationSetting:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+    Preferences:
+      type: object
+      properties:
+        locale: {type: string, enum: [en, ru]}
+        theme: {type: string, enum: [light, dark, system]}
+    OwnerTransfer:
+      type: object
+      required: [login]
+      properties:
+        login: {type: string}
+    BootstrapCredentials:
+      type: object
+      required: [current_login, current_password, login, password]
+      properties:
+        current_login: {type: string}
+        current_password: {type: string, format: password}
+        login: {type: string, minLength: 1, maxLength: 64}
+        password: {type: string, minLength: 1, maxLength: 256, format: password}
+    SessionResult:
+      type: object
+      required: [user, authenticated]
+      properties:
+        user: {type: object, required: [id, login, role, must_change_credentials, locale, theme], properties: {id: {type: string, format: uuid}, login: {type: string}, role: {type: string}, must_change_credentials: {type: boolean}, locale: {type: string, enum: [en, ru]}, theme: {type: string, enum: [light, dark, system]}}}
+        authenticated: {type: boolean}
+        csrf_token: {type: [string, 'null']}
+    SessionInfo:
+      type: object
+      required: [id, user_agent, created_at, last_seen_at, expires_at, current]
+      properties:
+        id: {type: string, format: uuid, description: Public session identifier, not the cookie credential}
+        user_agent: {type: string}
+        created_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        current: {type: boolean}
+    AdminUser:
+      type: object
+      required: [id, login, role, active, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        login: {type: string}
+        role: {type: string}
+        active: {type: boolean}
+        created_at: {type: string, format: date-time}
+    ConversationWrite:
+      type: object
+      required: [lease_token, expected_version, status, data]
+      properties:
+        lease_token: {type: string}
+        expected_version: {type: integer, minimum: 1}
+        status: {type: string, enum: [draft, review, ready]}
+        system_prompt: {type: string}
+        data: {type: object, additionalProperties: true}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details, request_id]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            details: {type: [object, 'null']}
+            request_id: {type: [string, 'null']}
+  responses:
+    Unauthorized: {description: Authentication required, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Forbidden: {description: Insufficient permission, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Conflict: {description: Version or uniqueness conflict, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}

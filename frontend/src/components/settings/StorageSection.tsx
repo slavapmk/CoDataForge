@@ -16,6 +16,7 @@ import { fmtBytes, fmtNum } from '@/lib/utils';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Progress } from '@/components/ui/Controls';
+import { preferredLocale, translate } from '@/lib/locale';
 
 async function readPersisted(): Promise<boolean> {
   try {
@@ -27,6 +28,8 @@ async function readPersisted(): Promise<boolean> {
 }
 
 export function StorageSection() {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [estimate, setEstimate] = useState<StorageEstimate | null>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [requesting, setRequesting] = useState(false);
@@ -46,8 +49,8 @@ export function StorageSection() {
     setRequesting(true);
     try {
       const granted = await requestPersistentStorage();
-      if (granted) toast.success('Persistent storage granted');
-      else toast.warning('The browser declined the persistence request');
+      if (granted) toast.success(t('storageGranted'));
+      else toast.warning(t('storageDenied'));
       await refresh();
     } finally {
       setRequesting(false);
@@ -59,10 +62,10 @@ export function StorageSection() {
     try {
       const count = await db.cache.count();
       await db.cache.clear();
-      toast.success(`Cleared ${fmtNum(count)} cached AI responses`);
+      toast.success(`${t('cacheCleared')}: ${fmtNum(count)}`);
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not clear the cache');
+      toast.error(err instanceof Error ? err.message : t('requestError'));
     } finally {
       setClearing(false);
     }
@@ -72,14 +75,14 @@ export function StorageSection() {
     <div className="panel divide-y divide-hairline">
       <div className="px-3 py-2.5">
         <div className="flex items-baseline justify-between gap-3">
-          <span className="text-sm text-ink">IndexedDB usage</span>
+          <span className="text-sm text-ink">{t('localStorageUsage')}</span>
           {estimate ? (
             <span className="font-mono text-[13px] tabular-nums text-ink">
               {fmtBytes(estimate.usage)}{' '}
-              <span className="text-ink-faint">of {fmtBytes(estimate.quota)}</span>
+              <span className="text-ink-faint">{t('of')} {fmtBytes(estimate.quota)}</span>
             </span>
           ) : (
-            <span className="text-[13px] text-ink-faint">Not available</span>
+            <span className="text-[13px] text-ink-faint">{t('notAvailable')}</span>
           )}
         </div>
         <Progress
@@ -91,27 +94,26 @@ export function StorageSection() {
 
       <div className="flex items-center justify-between gap-3 px-3 py-2.5">
         <div className="min-w-0">
-          <div className="text-sm text-ink">Persistence</div>
+          <div className="text-sm text-ink">{t('persistence')}</div>
           <p className="text-[13px] text-ink-dim">
-            Persistent storage stops the browser from evicting your datasets under disk
-            pressure.
+            {t('persistenceHelp')}
           </p>
         </div>
         {persisted === null ? (
-          <span className="shrink-0 text-[13px] text-ink-faint">Checking…</span>
+          <span className="shrink-0 text-[13px] text-ink-faint">{t('checking')}</span>
         ) : persisted ? (
           <Badge tone="ok" className="shrink-0">
             <ShieldCheck className="size-3 shrink-0" />
-            Persistent
+            {t('persistent')}
           </Badge>
         ) : (
           <div className="flex shrink-0 items-center gap-2">
             <Badge tone="warn">
               <TriangleAlert className="size-3 shrink-0" />
-              Evictable
+              {t('evictable')}
             </Badge>
             <Button onClick={() => void handleRequestPersistence()} disabled={requesting}>
-              Request persistence
+              {t('requestPersistence')}
             </Button>
           </div>
         )}
@@ -119,10 +121,9 @@ export function StorageSection() {
 
       <div className="flex items-center justify-between gap-3 px-3 py-2.5">
         <div className="min-w-0">
-          <div className="text-sm text-ink">AI response cache</div>
+          <div className="text-sm text-ink">{t('cacheTitle')}</div>
           <p className="text-[13px] text-ink-dim">
-            Cached generations make interrupted runs resumable. Safe to clear at any
-            time.
+            {t('cacheHelp')}
           </p>
         </div>
         <Button
@@ -131,7 +132,7 @@ export function StorageSection() {
           onClick={() => void handleClearCache()}
           disabled={clearing}
         >
-          <Eraser /> Clear AI response cache
+          <Eraser /> {t('clearCache')}
         </Button>
       </div>
     </div>

@@ -3,7 +3,6 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { CommandPalette } from '@/components/layout/CommandPalette';
-import { db } from '@/lib/db';
 import { useGlobalHotkeys } from '@/lib/hotkeys';
 import { useUiStore } from '@/lib/store';
 
@@ -16,8 +15,28 @@ import { QualityPage } from '@/pages/QualityPage';
 import { AnalyticsPage } from '@/pages/AnalyticsPage';
 import { ExportPage } from '@/pages/ExportPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { AuthGate } from '@/components/auth/AuthGate';
+import { ProjectSharesPage } from '@/pages/ProjectSharesPage';
+import { ProjectTrashPage } from '@/pages/ProjectTrashPage';
+import { setActiveShareToken } from '@/lib/shareContext';
+
+function captureShareLinkToken(): void {
+  if (typeof window === 'undefined') return;
+  const hash = window.location.hash;
+  const queryStart = hash.indexOf('?');
+  if (queryStart < 0) return;
+  const route = hash.slice(0, queryStart);
+  const params = new URLSearchParams(hash.slice(queryStart + 1));
+  const token = params.get('share');
+  if (!token) return;
+  setActiveShareToken(token);
+  params.delete('share');
+  const rest = params.toString();
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${route}${rest ? `?${rest}` : ''}`);
+}
 
 export default function App() {
+  captureShareLinkToken();
   const theme = useUiStore((s) => s.theme);
   useGlobalHotkeys();
 
@@ -25,26 +44,13 @@ export default function App() {
     document.documentElement.classList.toggle('light', theme === 'light');
   }, [theme]);
 
-  // Jobs interrupted by a reload would spin forever; fail stale ones once at
-  // startup. The 60s grace period spares live jobs running in another tab.
-  useEffect(() => {
-    const cutoff = Date.now() - 60_000;
-    void db.jobs
-      .where('status')
-      .anyOf(['pending', 'running'])
-      .filter((j) => j.updatedAt < cutoff)
-      .modify({
-        status: 'failed',
-        error: 'Interrupted by page reload',
-        updatedAt: Date.now(),
-      });
-  }, []);
-
   return (
     <TooltipProvider>
+      <AuthGate>
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/trash" element={<ProjectTrashPage />} />
         <Route path="/p/:projectId" element={<WorkbenchLayout />}>
           <Route index element={<Navigate to="data" replace />} />
           <Route path="data" element={<DatasetPage />} />
@@ -53,6 +59,7 @@ export default function App() {
           <Route path="quality" element={<QualityPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
           <Route path="export" element={<ExportPage />} />
+          <Route path="shares" element={<ProjectSharesPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
@@ -69,6 +76,7 @@ export default function App() {
           },
         }}
       />
+      </AuthGate>
     </TooltipProvider>
   );
 }

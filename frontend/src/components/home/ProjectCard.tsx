@@ -1,17 +1,13 @@
 /**
  * Project tile on the home launcher. The whole card links to the project's
- * data grid; the kebab menu carries Rename and the irreversible Delete.
+ * data grid; the kebab menu carries Rename and Move to trash.
  */
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Cpu, EllipsisVertical, Pencil, Trash2, TriangleAlert } from 'lucide-react';
+import { EllipsisVertical, Pencil, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Project } from '@/engine/types';
-import { getModel } from '@/engine/registry';
-import { deleteProjectCascade } from '@/lib/db';
-import { updateProject } from '@/lib/mutations';
+import { apiErrorText, type ProjectSummary, projectsApi } from '@/lib/api';
 import { fmtNum, fmtRelativeTime } from '@/lib/utils';
-import { TypeBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/Dialog';
@@ -22,21 +18,22 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
 import { Input, Label } from '@/components/ui/Input';
+import { preferredLocale, translate } from '@/lib/locale';
 
 export function ProjectCard({
   project,
   exampleCount,
+  onChanged,
 }: {
-  project: Project;
+  project: ProjectSummary;
   exampleCount: number | undefined;
+  onChanged?: () => void;
 }) {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const [renameValue, setRenameValue] = useState(project.name);
   const [busy, setBusy] = useState(false);
-
-  const modelName = project.targetModelId
-    ? (getModel(project.targetModelId)?.name ?? 'No target model')
-    : 'No target model';
 
   const handleRename = async (e: FormEvent) => {
     e.preventDefault();
@@ -44,11 +41,12 @@ export function ProjectCard({
     if (!next || busy) return;
     setBusy(true);
     try {
-      await updateProject(project.id, { name: next });
-      toast.success('Project renamed');
+      await projectsApi.update(project.id, { name: next }, project.version);
+      onChanged?.();
+      toast.success(t('renameProject'));
       setDialog(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Rename failed');
+      toast.error(apiErrorText(err, locale, 'projectLoadError'));
     } finally {
       setBusy(false);
     }
@@ -58,11 +56,12 @@ export function ProjectCard({
     if (busy) return;
     setBusy(true);
     try {
-      await deleteProjectCascade(project.id);
-      toast.success(`Deleted "${project.name}"`);
+      await projectsApi.delete(project.id, project.version);
+      onChanged?.();
+      toast.success(`${project.name}: ${t('moveToTrash')}`);
       setDialog(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Delete failed');
+      toast.error(apiErrorText(err, locale, 'projectLoadError'));
     } finally {
       setBusy(false);
     }
@@ -86,7 +85,7 @@ export function ProjectCard({
                 size="icon"
                 variant="ghost"
                 className="relative z-10 -mr-1 -mt-0.5"
-                aria-label={`Actions for project ${project.name}`}
+                aria-label={`${t('projectsLoaded')}: ${project.name}`}
               >
                 <EllipsisVertical />
               </Button>
@@ -98,41 +97,37 @@ export function ProjectCard({
                   setDialog('rename');
                 }}
               >
-                <Pencil /> Rename
+                <Pencil /> {t('rename')}
               </DropdownMenuItem>
               <DropdownMenuItem destructive onSelect={() => setDialog('delete')}>
-                <Trash2 /> Delete
+                <Trash2 /> {t('moveToTrash')}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
 
         <p className="line-clamp-2 min-h-8 text-[13px] leading-4 text-ink-dim">
-          {project.description || <span className="italic text-ink-faint">No description</span>}
+          {project.description || <span className="italic text-ink-faint">{t('noDescription')}</span>}
         </p>
 
         <div className="flex min-w-0 items-center gap-2">
-          <TypeBadge type={project.datasetType} />
-          <span className="inline-flex min-w-0 items-center gap-1 rounded-(--radius-control) border border-hairline px-1.5 py-px text-[11px] text-ink-dim">
-            <Cpu className="size-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
-            <span className="truncate">{modelName}</span>
-          </span>
+          <span className="inline-flex min-w-0 items-center gap-1 rounded-(--radius-control) border border-hairline px-1.5 py-px text-[11px] text-ink-dim">{t(`role_${project.my_role}` as 'role_owner'|'role_co_owner'|'role_editor'|'role_reader')}</span>
         </div>
 
         <div className="mt-auto flex items-center justify-between border-t border-hairline pt-2">
           <span className="font-mono text-xs tabular-nums text-ink">
-            {fmtNum(exampleCount)} <span className="text-ink-faint">examples</span>
+            {fmtNum(exampleCount)} <span className="text-ink-faint">{t('examplesCount')}</span>
           </span>
           <span className="font-mono text-[11px] tabular-nums text-ink-faint">
-            {fmtRelativeTime(project.updatedAt)}
+            {fmtRelativeTime(new Date(project.updated_at).getTime())}
           </span>
         </div>
       </article>
 
       <Dialog open={dialog === 'rename'} onOpenChange={(o) => !o && setDialog(null)}>
-        <DialogContent title="Rename project">
+        <DialogContent title={t('renameProject')}>
           <form onSubmit={handleRename}>
-            <Label htmlFor={`rename-${project.id}`}>Project name</Label>
+            <Label htmlFor={`rename-${project.id}`}>{t('projectName')}</Label>
             <Input
               id={`rename-${project.id}`}
               value={renameValue}
@@ -142,10 +137,10 @@ export function ProjectCard({
             />
             <DialogFooter>
               <Button variant="ghost" onClick={() => setDialog(null)} disabled={busy}>
-                Cancel
+                {t('cancel')}
               </Button>
               <Button type="submit" variant="solid" disabled={!renameValue.trim() || busy}>
-                Rename
+                {t('rename')}
               </Button>
             </DialogFooter>
           </form>
@@ -153,27 +148,26 @@ export function ProjectCard({
       </Dialog>
 
       <Dialog open={dialog === 'delete'} onOpenChange={(o) => !o && setDialog(null)}>
-        <DialogContent title="Delete project" description="This action is irreversible.">
+        <DialogContent title={t('moveToTrash')}>
           <div className="flex items-start gap-2.5 rounded-(--radius-control) border border-danger/40 bg-danger/10 px-3 py-2.5">
             <TriangleAlert className="mt-px size-4 shrink-0 text-danger" aria-hidden="true" />
             <p className="text-[13px] leading-relaxed text-ink">
-              Permanently delete <span className="font-semibold">{project.name}</span>
+              {t('moveToTrashQuestion')} <span className="font-semibold">{project.name}</span>
               {exampleCount ? (
                 <>
                   {' '}
-                  and its <span className="font-mono tabular-nums">{fmtNum(exampleCount)}</span>{' '}
-                  examples
+                  {t('contains')} <span className="font-mono tabular-nums">{fmtNum(exampleCount)}</span>{' '}
+                  {t('examplesCount')}.
                 </>
               ) : null}
-              . This cannot be undone.
             </p>
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDialog(null)} disabled={busy}>
-              Cancel
+              {t('cancel')}
             </Button>
             <Button variant="danger" onClick={handleDelete} disabled={busy}>
-              {busy ? <Spinner /> : <Trash2 />} Delete project
+              {busy ? <Spinner /> : <Trash2 />} {t('moveToTrash')}
             </Button>
           </DialogFooter>
         </DialogContent>

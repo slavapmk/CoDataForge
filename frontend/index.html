@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DataForge Studio. Build fine-tuning datasets in your browser.</title>
+    <title>CoDataForge | Collaborative dataset workspace</title>
     <meta
       name="description"
-      content="Import, clean, generate and export LLM training data. SFT, DPO, KTO and RL formats, quality checks, BYOK AI assistance. No server, no account. Everything stays in your browser."
+      content="CoDataForge is a self-hosted workspace for collaboratively authoring and reviewing fine-tuning conversations. Projects and datasets are stored on your server."
     />
     <meta name="theme-color" content="#0b0c0e" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -187,33 +187,30 @@
           <circle cx="24.5" cy="8.5" r="1.6" fill="#ffe8c2" />
           <circle cx="20.5" cy="6.5" r="1" fill="#ffc46b" />
         </svg>
-        <span>DataForge Studio</span>
+        <span>CoDataForge</span>
         <small>v2</small>
       </a>
-      <a class="btn btn-primary btn-sm" href="app.html">Open the studio</a>
+      <a class="btn btn-primary btn-sm" href="app.html" data-i18n="open">Open CoDataForge</a>
     </nav>
 
     <main class="wrap">
       <section class="hero">
-        <div class="eyebrow">Fine-tuning datasets, forged locally</div>
-        <h1>Build better<br /><span class="accent">training data</span>.</h1>
-        <p class="sub">
-          DataForge Studio is a workbench for LLM fine-tuning datasets. Import your raw data,
-          edit it in a proper grid, check its quality, generate synthetic examples with your
-          own AI keys, and export training-ready bundles. No server, no account. Everything
-          stays in your browser.
+        <div class="eyebrow" data-i18n="eyebrow">Collaborative fine-tuning data</div>
+        <h1 data-i18n="headline">Create and review<br /><span class="accent">training conversations</span>.</h1>
+        <p class="sub" data-i18n="intro">
+          CoDataForge is a self-hosted workspace for teams to create and review fine-tuning conversations. Projects and datasets are stored on your server. Work together with role-based access, version history and server-side exports.
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary btn-lg" href="app.html">Open the studio</a>
-          <a class="btn btn-ghost btn-lg" href="https://github.com/natekali/dataforge" target="_blank" rel="noopener">View source</a>
-          <div class="cta-note">free · open source · nothing leaves your machine</div>
+          <a class="btn btn-primary btn-lg" href="app.html" data-i18n="open">Open CoDataForge</a>
+          <a class="btn btn-ghost btn-lg" href="https://github.com/slavapmk/CoDataForge" target="_blank" rel="noopener noreferrer" data-i18n="source">View source</a>
+          <div class="cta-note" data-i18n="note">Self-hosted · server-backed projects · MIT licensed</div>
         </div>
       </section>
 
       <section class="preview">
         <div class="preview-frame">
           <div class="preview-bar"><i></i><i></i><i></i></div>
-          <img src="preview.png" alt="The DataForge Studio workbench: a dataset grid with the conversation inspector open on a tool-call example" loading="lazy" />
+          <img src="preview.png" alt="Conversation dataset workspace preview" loading="lazy" />
         </div>
       </section>
 
@@ -222,41 +219,41 @@
           <div class="ic">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M12 3v12M7 8l5-5 5 5" /></svg>
           </div>
-          <h3>Import anything</h3>
-          <p>JSONL, CSV, Parquet, Excel, PDF or Word, or stream a dataset straight from Hugging Face. Alpaca, ShareGPT and OpenAI formats are detected automatically.</p>
+          <h3 data-i18n="featureServerTitle">Server-backed projects</h3>
+          <p data-i18n="featureServerBody">Projects, conversations and their saved versions live on your server and are available to authorized collaborators.</p>
         </div>
         <div class="card">
           <div class="ic">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1M16 3h1a2 2 0 0 1 2 2v5c0 1.1.9 2 2 2a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1" /></svg>
           </div>
-          <h3>Every dataset type that matters</h3>
-          <p>Chat SFT with tool calls and reasoning traces, DPO preference pairs, KTO feedback and RL prompts with verifiable answers. Traces are stored as fields and rendered per model, <code>&lt;think&gt;</code> tags included.</p>
+          <h3 data-i18n="featureReviewTitle">Manual authoring and review</h3>
+          <p data-i18n="featureReviewBody">Create conversations, edit structured messages, review versions and track draft, review and ready status.</p>
         </div>
         <div class="card">
           <div class="ic">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3 8-10V5l-8-3-8 3v7c0 7 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></svg>
           </div>
-          <h3>Quality you can act on</h3>
-          <p>Seventeen checks, one-click cleaning, near-duplicate detection and benchmark contamination screening. Scores render as forge heat: cold steel to molten amber.</p>
+          <h3 data-i18n="featureTypesTitle">Training data types</h3>
+          <p data-i18n="featureTypesBody">Build SFT, DPO, KTO and RL datasets, then choose a supported server export format for your workflow.</p>
         </div>
         <div class="card">
           <div class="ic">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
           </div>
-          <h3>Your keys, your data</h3>
-          <p>Bring your own OpenAI, Anthropic, Gemini, OpenRouter, Groq or Ollama key for synthetic generation and enhancement. Keys live in your browser. Nothing is uploaded, ever.</p>
+          <h3 data-i18n="featureKeysTitle">Your AI provider keys</h3>
+          <p data-i18n="featureKeysBody">AI generation runs in your browser using your provider key. Generated conversations are saved to the project server when you create them.</p>
         </div>
       </section>
 
       <section class="steps">
-        <div class="step"><span class="n">01</span><div><b>Import</b><span>Drop a file or pull from the Hub</span></div></div>
-        <div class="step"><span class="n">02</span><div><b>Refine</b><span>Edit, clean, dedup, generate</span></div></div>
-        <div class="step"><span class="n">03</span><div><b>Export</b><span>Axolotl, TRL, Unsloth and more</span></div></div>
+        <div class="step"><span class="n">01</span><div><b data-i18n="stepCreate">Create</b><span data-i18n="stepCreateBody">Start a shared project</span></div></div>
+        <div class="step"><span class="n">02</span><div><b data-i18n="stepReview">Review</b><span data-i18n="stepReviewBody">Edit and verify conversations</span></div></div>
+        <div class="step"><span class="n">03</span><div><b data-i18n="stepExport">Export</b><span data-i18n="stepExportBody">Create a server-side snapshot</span></div></div>
       </section>
 
       <section class="cta-band">
-        <h2>Your next dataset, ready this afternoon.</h2>
-        <a class="btn btn-primary btn-lg" href="app.html">Open the studio</a>
+        <h2 data-i18n="cta">Build your next dataset together.</h2>
+        <a class="btn btn-primary btn-lg" href="app.html" data-i18n="open">Open CoDataForge</a>
       </section>
     </main>
 
@@ -267,11 +264,11 @@
             <path d="M7 12h18c0 3-3 5-7 5h-1v4h3v3H12v-3h3v-4h-2c-4 0-6-2-6-5z" fill="#f6932b" />
             <circle cx="24.5" cy="8.5" r="1.6" fill="#ffe8c2" />
           </svg>
-          <span>DataForge Studio. MIT licensed, runs in your browser.</span>
+          <span data-i18n="footer">CoDataForge. MIT licensed and self-hosted.</span>
         </div>
         <div class="links">
-          <a href="app.html">Open the studio</a>
-          <a href="https://github.com/natekali/dataforge" target="_blank" rel="noopener">GitHub</a>
+          <a href="app.html" data-i18n="open">Open CoDataForge</a>
+          <a href="https://github.com/slavapmk/CoDataForge" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
     </footer>

@@ -11,6 +11,7 @@ import {
   PackageOpen,
   Settings,
   ShieldCheck,
+  Share2,
   Sparkles,
   Table2,
 } from 'lucide-react';
@@ -31,7 +32,8 @@ const PAGES: { to: string; label: string; icon: LucideIcon }[] = [
 const ITEM =
   'relative flex h-11 w-full items-center justify-center transition-colors duration-100';
 
-export function NavRail() {
+export function NavRail({ canManageShares = false }: { canManageShares?: boolean }) {
+  const pages = canManageShares ? [...PAGES, { to: 'shares', label: 'Share links', icon: Share2 }] : PAGES;
   return (
     <nav
       aria-label="Workbench"
@@ -39,14 +41,14 @@ export function NavRail() {
     >
       <Link
         to="/"
-        aria-label="DataForge Studio: all projects"
+        aria-label="CoDataForge: all projects"
         className="flex h-12 w-full shrink-0 items-center justify-center border-b border-hairline transition-colors duration-100 hover:bg-surface-2"
       >
         <BrandMark className="size-6" />
       </Link>
 
       <div className="flex flex-1 flex-col gap-0.5 py-2">
-        {PAGES.map((page) => (
+        {pages.map((page) => (
           <Tip key={page.to} label={page.label} side="right">
             {/* Plain string className only: Radix Slot (inside Tip) joins
                 classNames with .join(' '), which would stringify a function. */}

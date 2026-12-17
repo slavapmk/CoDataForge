@@ -1,8 +1,6 @@
 /**
  * /settings — workbench configuration, outside the project shell.
- * Sections: AI providers (BYOK), storage, backup, danger zone, appearance,
- * about. All data lives in this browser; nothing is sent anywhere except the
- * provider the user explicitly calls.
+ * Sections include browser-local DataForge tools and server-backed account settings.
  */
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -17,6 +15,9 @@ import { Input, Label } from '@/components/ui/Input';
 import { ProviderCard } from '@/components/settings/ProviderCard';
 import { StorageSection } from '@/components/settings/StorageSection';
 import { BackupSection, DangerZone } from '@/components/settings/BackupSection';
+import { AccountSecurity } from '@/components/settings/AccountSecurity';
+import { preferredLocale, translate } from '@/lib/locale';
+import { AdminManagement } from '@/components/settings/AdminManagement';
 
 const ADAPTERS = Object.values(PROVIDERS);
 
@@ -75,7 +76,7 @@ function HfTokenSection() {
 
   return (
     <div className="panel px-3 py-2.5">
-      <Label htmlFor="hf-token">Access token</Label>
+      <Label htmlFor="hf-token">{translate(preferredLocale(), 'accessToken')}</Label>
       <Input
         id="hf-token"
         type="password"
@@ -88,13 +89,15 @@ function HfTokenSection() {
         className="max-w-96 font-mono"
       />
       <p className="mt-1 text-[13px] text-ink-dim">
-        Needed only for gated or private datasets.
+        {translate(preferredLocale(), 'gatedDatasetHelp')}
       </p>
     </div>
   );
 }
 
 export function SettingsPage() {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const configs = useProviderConfigs();
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
@@ -103,19 +106,21 @@ export function SettingsPage() {
     <div className="min-h-screen bg-bg">
       <SiteHeader />
       <main className="mx-auto max-w-3xl space-y-8 p-6 animate-rise">
+        <AccountSecurity />
+        <AdminManagement />
         <header>
-          <p className="tech-label">Workbench configuration</p>
-          <h1 className="mt-0.5 text-lg font-semibold text-ink">Settings</h1>
+          <p className="tech-label">{t('workbenchConfig')}</p>
+          <h1 className="mt-0.5 text-lg font-semibold text-ink">{t('settings')}</h1>
         </header>
 
         <Section
           kicker="Byok"
-          title="AI Providers"
-          intro="Bring your own keys. They are stored only in this browser (IndexedDB) and sent only to the provider you call."
+          title={t('aiProviders')}
+          intro={t('providersIntro')}
         >
           {configs === undefined ? (
             <div className="panel flex items-center gap-2 px-3 py-4 text-[13px] text-ink-dim">
-              <Spinner /> Loading provider configuration…
+              <Spinner /> {t('wait')}
             </div>
           ) : (
             <div className="space-y-3">
@@ -130,30 +135,30 @@ export function SettingsPage() {
           )}
         </Section>
 
-        <Section kicker="Hub access" title="Hugging Face">
+        <Section kicker={t('hubAccess')} title="Hugging Face">
           <HfTokenSection />
         </Section>
 
-        <Section kicker="Local data" title="Storage">
+        <Section kicker={t('localData')} title={t('storage')}>
           <StorageSection />
         </Section>
 
-        <Section kicker="Portability" title="Backup">
+        <Section kicker={t('portability')} title={t('backup')}>
           <BackupSection />
         </Section>
 
-        <Section kicker="Irreversible" title="Danger zone">
+        <Section kicker={t('dangerZone')} title={t('dangerZone')}>
           <DangerZone />
         </Section>
 
-        <Section kicker="Interface" title="Appearance">
+        <Section kicker={t('interface')} title={t('appearance')}>
           <div className="panel flex items-center justify-between gap-3 px-3 py-2.5">
             <div>
               <label htmlFor="light-theme" className="text-sm text-ink">
-                Light theme
+                {t('lightTheme')}
               </label>
               <p className="text-[13px] text-ink-dim">
-                Workshop daylight. The Forge defaults to dark.
+                {t('lightThemeHelp')}
               </p>
             </div>
             <Switch
@@ -164,16 +169,13 @@ export function SettingsPage() {
           </div>
         </Section>
 
-        <Section kicker="DataForge Studio" title="About">
+        <Section kicker="CoDataForge" title={t('about')}>
           <div className="panel divide-y divide-hairline">
             <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-              <span className="text-sm text-ink">DataForge Studio</span>
+              <span className="text-sm text-ink">CoDataForge</span>
               <Badge tone="neutral">v2.0.0</Badge>
             </div>
-            <p className="px-3 py-2.5 text-[13px] text-ink-dim">
-              100% client-side: datasets, settings and API keys never leave this
-              browser.
-            </p>
+            <p className="px-3 py-2.5 text-[13px] text-ink-dim">{t('clientOnlyClaim')}</p>
             <div className="flex items-center justify-between gap-3 px-3 py-2.5">
               <a
                 href="https://github.com/natekali/dataforge"
@@ -181,10 +183,10 @@ export function SettingsPage() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 text-[13px] text-accent hover:underline"
               >
-                GitHub repository <ExternalLink className="size-3.5" />
+                {t('githubRepository')} <ExternalLink className="size-3.5" />
               </a>
               <span className="text-[13px] text-ink-faint">
-                Built with the Forge design system
+                {t('designSystem')}
               </span>
             </div>
           </div>

@@ -1,0 +1,336 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Message } from '@/engine/types';
+import { ApiError, apiErrorText, conversationsApi, type ConversationHistoryEntry, type ConversationStatus, type ServerConversation } from '@/lib/api';
+import { preferredLocale, translate, type LocaleKey } from '@/lib/locale';
+import { Button } from '@/components/ui/Button';
+import { Textarea } from '@/components/ui/Input';
+
+type CanonicalData = { type: 'sft' | 'preference' | 'kto' | 'rl'; messages: Message[]; [key: string]: unknown };
+type PanelError = { reason: unknown; fallbackKey: LocaleKey };
+type Props = { projectId: string; userId: string | null; canEdit: boolean; conversation: ServerConversation<CanonicalData>; initialLeaseToken?: string; onClose: () => void; onSaved: (saved: ServerConversation<CanonicalData>) => void };
+
+export function ServerConversationPanel({ projectId, userId, canEdit, conversation, initialLeaseToken, onClose, onSaved }: Props) {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+  const [data, setData] = useState<CanonicalData>(() => structuredClone(conversation.data));
+  const [status, setStatus] = useState<ConversationStatus>(conversation.status);
+  const [version, setVersion] = useState(conversation.version);
+  const [leaseToken, setLeaseToken] = useState<string | null>(initialLeaseToken ?? null);
+  const [leaseState, setLeaseState] = useState<'acquiring' | 'held' | 'busy' | 'lost'>('acquiring');
+  const [saveState, setSaveState] = useState<'saved' | 'pending' | 'saving' | 'error'>('saved');
+  const [error, setError] = useState<PanelError | null>(null);
+  const [recoveryDraft, setRecoveryDraft] = useState<{ data: CanonicalData; status: ConversationStatus; version: number } | null>(null);
+  const [history, setHistory] = useState<ConversationHistoryEntry<CanonicalData>[] | null>(null);
+  const [idlePrompt, setIdlePrompt] = useState(false);
+  const [idleChoice, setIdleChoice] = useState<'busy' | 'forbidden' | null>(null);
+  const [reacquiring, setReacquiring] = useState(false);
+  const [draftVersionChanged, setDraftVersionChanged] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const idleTimer = useRef<number | undefined>(undefined);
+  const checkpointTimer = useRef<number | undefined>(undefined);
+  const queue = useRef(Promise.resolve());
+  const latest = useRef({ data, status, version, token: leaseToken });
+  const baseline = useRef({ data: structuredClone(conversation.data), status: conversation.status });
+  const persistRef = useRef<(snapshot: { data: CanonicalData; status: ConversationStatus }) => Promise<void>>(async () => undefined);
+  const alive = useRef(true);
+  const lastSaveSucceeded = useRef(true);
+  const idlePromptRef = useRef(false);
+  const closingRef = useRef(false);
+  const checkpointFingerprint = useRef(JSON.stringify({ data: conversation.data, status: conversation.status }));
+  latest.current = { data, status, version, token: leaseToken };
+
+  function fingerprint(snapshot: { data: CanonicalData; status: ConversationStatus }) {
+    return JSON.stringify(snapshot);
+  }
+
+  function preserveDraft(snapshot = latest.current) {
+    if (!userId) return;
+    const draft = { data: structuredClone(snapshot.data), status: snapshot.status, version: snapshot.version };
+    localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, JSON.stringify(draft));
+    setRecoveryDraft(draft);
+  }
+
+  function armIdleTimer() {
+    if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current);
+    if (!canEdit || !userId || leaseState !== 'held' || idlePromptRef.current) return;
+    idleTimer.current = window.setTimeout(() => { void pauseForIdle(); }, 15 * 60 * 1000);
+  }
+
+  function noteUserActivity() {
+    if (!idlePromptRef.current) armIdleTimer();
+  }
+
+  useEffect(() => {
+    alive.current = true;
+    if (!canEdit || !userId) { setLeaseState('lost'); return () => { alive.current = false; }; }
+    try {
+      const saved = localStorage.getItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
+      if (saved) setRecoveryDraft(JSON.parse(saved));
+    } catch { setRecoveryDraft(null); }
+    void conversationsApi.acquireLease(projectId, conversation.id, initialLeaseToken).then((lease) => {
+      if (!alive.current) return;
+      setLeaseToken(lease.lease_token); setVersion(lease.version); setLeaseState('held');
+      window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } }));
+    }).catch((reason: unknown) => {
+      if (!alive.current) return;
+      setLeaseState(reason instanceof Error && 'status' in reason && reason.status === 423 ? 'busy' : 'lost');
+      setError({ reason, fallbackKey: 'requestError' });
+    });
+    const heartbeat = window.setInterval(() => {
+      const token = latest.current.token;
+      if (!alive.current || idlePromptRef.current || !token) return;
+      void conversationsApi.acquireLease(projectId, conversation.id, token).then((lease) => {
+        if (alive.current) { setLeaseToken(lease.lease_token); setVersion(lease.version); setLeaseState('held'); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } })); }
+      }).catch((reason: unknown) => {
+        if (alive.current) { setLeaseState('lost'); setError({ reason, fallbackKey: 'requestError' }); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } })); }
+      });
+    }, 30_000);
+    return () => { alive.current = false; window.clearInterval(heartbeat); if (timer.current !== undefined) window.clearTimeout(timer.current); if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current); if (checkpointTimer.current !== undefined) window.clearInterval(checkpointTimer.current); };
+  }, [projectId, conversation.id, initialLeaseToken, userId, canEdit]);
+
+  useEffect(() => {
+    if (leaseState !== 'held' || idlePrompt) return;
+    armIdleTimer();
+    return () => { if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current); };
+  }, [leaseState, idlePrompt, canEdit, userId, projectId, conversation.id]);
+
+  const persist = useCallback((snapshot: { data: CanonicalData; status: ConversationStatus }): Promise<void> => {
+    const token = latest.current.token;
+    if (!token || leaseState !== 'held') return Promise.resolve();
+    setSaveState('pending');
+    lastSaveSucceeded.current = false;
+    queue.current = queue.current.then(async () => {
+      if (!alive.current) return;
+      const expected = latest.current.version;
+      setSaveState('saving');
+      try {
+        const saved = await conversationsApi.save(projectId, conversation.id, { lease_token: token, expected_version: expected, status: snapshot.status, data: snapshot.data });
+        if (!alive.current) return;
+        latest.current.version = saved.version; latest.current.token = saved.lease_token ?? token;
+        setVersion(saved.version); setLeaseToken(saved.lease_token ?? token); setSaveState('saved'); setError(null); lastSaveSucceeded.current = true; baseline.current = { data: structuredClone(snapshot.data), status: snapshot.status }; checkpointFingerprint.current = fingerprint(snapshot);
+        if (fingerprint({ data: latest.current.data, status: latest.current.status }) === fingerprint(snapshot)) { if (userId) localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`); setRecoveryDraft(null); }
+        onSaved(saved);
+      } catch (reason) {
+        if (!alive.current) return;
+        setSaveState('error'); lastSaveSucceeded.current = false; if (reason instanceof Error && 'status' in reason && [409, 423, 401, 403].includes(Number(reason.status))) { setLeaseState('lost'); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } })); } setError({ reason, fallbackKey: 'saveFailedCopyDraft' });
+      }
+    });
+    return queue.current;
+  }, [projectId, conversation.id, leaseState, onSaved]);
+  persistRef.current = persist;
+
+  const checkpoint = useCallback((): Promise<void> => {
+    if (!canEdit || !userId || leaseState !== 'held' || idlePromptRef.current) return Promise.resolve();
+    if (timer.current !== undefined) { window.clearTimeout(timer.current); timer.current = undefined; }
+    queue.current = queue.current.then(async () => {
+      if (!alive.current || idlePromptRef.current) return;
+      const snapshot = latest.current;
+      if (!snapshot.token || leaseState !== 'held') return;
+      const checkpointValue = { data: structuredClone(snapshot.data), status: snapshot.status };
+      const checkpointMark = fingerprint(checkpointValue);
+      if (checkpointMark === checkpointFingerprint.current) return;
+      setSaveState('saving');
+      try {
+        const saved = await conversationsApi.save(projectId, conversation.id, { lease_token: snapshot.token, expected_version: snapshot.version, status: checkpointValue.status, data: checkpointValue.data });
+        if (!alive.current) return;
+        latest.current.version = saved.version; latest.current.token = saved.lease_token ?? snapshot.token;
+        setVersion(saved.version); setLeaseToken(saved.lease_token ?? snapshot.token); setSaveState('saved'); setError(null); lastSaveSucceeded.current = true;
+        baseline.current = checkpointValue; checkpointFingerprint.current = checkpointMark;
+        if (fingerprint({ data: latest.current.data, status: latest.current.status }) === checkpointMark) {
+          localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`); setRecoveryDraft(null);
+        }
+        onSaved(saved);
+      } catch (reason) {
+        if (!alive.current) return;
+        setSaveState('error'); lastSaveSucceeded.current = false; setError({ reason, fallbackKey: 'saveFailedCopyDraft' });
+        if (reason instanceof ApiError && [401, 403, 409, 423].includes(reason.status)) {
+          setLeaseState('lost'); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } }));
+        }
+      }
+    });
+    return queue.current;
+  }, [canEdit, userId, leaseState, projectId, conversation.id, onSaved]);
+
+  useEffect(() => {
+    if (leaseState !== 'held' || idlePrompt || !canEdit || !userId) return;
+    checkpointTimer.current = window.setInterval(() => { void checkpoint(); }, 5 * 60 * 1000);
+    return () => { if (checkpointTimer.current !== undefined) window.clearInterval(checkpointTimer.current); };
+  }, [leaseState, idlePrompt, canEdit, userId, checkpoint]);
+
+  async function pauseForIdle() {
+    if (idlePromptRef.current || !canEdit || !userId) return;
+    idlePromptRef.current = true;
+    setIdlePrompt(true);
+    if (timer.current !== undefined) { window.clearTimeout(timer.current); timer.current = undefined; }
+    if (checkpointTimer.current !== undefined) { window.clearInterval(checkpointTimer.current); checkpointTimer.current = undefined; }
+    await queue.current.catch(() => undefined);
+    const snapshot = latest.current;
+    const changed = fingerprint({ data: snapshot.data, status: snapshot.status }) !== fingerprint(baseline.current);
+    if (changed && snapshot.token && leaseState === 'held') await persistRef.current({ data: snapshot.data, status: snapshot.status });
+    const afterFlush = latest.current;
+    const stillChanged = fingerprint({ data: afterFlush.data, status: afterFlush.status }) !== fingerprint(baseline.current);
+    if (stillChanged || !lastSaveSucceeded.current) preserveDraft(afterFlush);
+    if (afterFlush.token) await conversationsApi.releaseLease(projectId, conversation.id, afterFlush.token).catch(() => undefined);
+    latest.current.token = null;
+    setLeaseToken(null);
+    setLeaseState('lost');
+    window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } }));
+  }
+
+  async function resumeAfterIdle() {
+    if (reacquiring) return;
+    setReacquiring(true);
+    setError(null);
+    const previous = latest.current;
+    let acquiredToken: string | null = null;
+    try {
+      const lease = await conversationsApi.acquireLease(projectId, conversation.id);
+      acquiredToken = lease.lease_token;
+      const current = await conversationsApi.get(projectId, conversation.id) as ServerConversation<CanonicalData>;
+      if (current.version !== previous.version) {
+        preserveDraft(previous);
+        setDraftVersionChanged(true);
+      }
+      const freshData = structuredClone(current.data);
+      latest.current = { data: freshData, status: current.status, version: current.version, token: lease.lease_token };
+      setData(freshData);
+      setStatus(current.status);
+      setVersion(current.version);
+      setLeaseToken(lease.lease_token);
+      baseline.current = { data: structuredClone(freshData), status: current.status };
+      checkpointFingerprint.current = fingerprint({ data: freshData, status: current.status });
+      setSaveState('saved');
+      setLeaseState('held');
+      setIdleChoice(null);
+      idlePromptRef.current = false;
+      setIdlePrompt(false);
+      onSaved(current);
+      window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } }));
+    } catch (reason) {
+      if (acquiredToken) await conversationsApi.releaseLease(projectId, conversation.id, acquiredToken).catch(() => undefined);
+      const code = reason instanceof ApiError ? reason.status : Number((reason as { status?: unknown })?.status);
+      if (code === 423) {
+        preserveDraft(previous);
+        setIdleChoice('busy');
+        setIdlePrompt(false);
+      } else if (code === 401 || code === 403) {
+        preserveDraft(previous);
+        setIdleChoice('forbidden');
+        setIdlePrompt(false);
+      } else {
+        setError({ reason, fallbackKey: 'requestError' });
+      }
+    } finally {
+      setReacquiring(false);
+    }
+  }
+
+  async function leaveIdleEditor(copyDraft: boolean) {
+    if (copyDraft) {
+      preserveDraft(latest.current);
+      await navigator.clipboard.writeText(JSON.stringify({ data: latest.current.data, status: latest.current.status }, null, 2)).catch(() => undefined);
+    }
+    idlePromptRef.current = false;
+    setIdlePrompt(false);
+    setIdleChoice(null);
+    await close();
+  }
+
+  useEffect(() => {
+    if (leaseState !== 'held' || closingRef.current) return;
+    if (timer.current !== undefined) window.clearTimeout(timer.current);
+    const changed = fingerprint({ data, status }) !== fingerprint(baseline.current);
+    if (!changed) return;
+    setSaveState('pending');
+    timer.current = window.setTimeout(() => persist({ data, status }), 700);
+    return () => { if (timer.current !== undefined) window.clearTimeout(timer.current); };
+  }, [data, status, leaseState, persist]);
+
+  useEffect(() => {
+    const changed = JSON.stringify(data) !== JSON.stringify(baseline.current.data) || status !== baseline.current.status;
+    if (!changed) return;
+    if (!canEdit || !userId) return;
+    const handle = window.setTimeout(() => {
+      localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, JSON.stringify({ data, status, version }));
+    }, 1000);
+    return () => window.clearTimeout(handle);
+  }, [data, status, version, userId, canEdit, projectId, conversation.id]);
+
+  function changeMessage(index: number, patch: Partial<Message>) {
+    setData((current) => ({ ...current, messages: current.messages.map((message, i) => i === index ? { ...message, ...patch } : message) }));
+  }
+
+  const systemIndex = data.messages.findIndex((message) => message.role === 'system');
+  const updateSystemPrompt = (content: string) => setData((current) => {
+    const index = current.messages.findIndex((message) => message.role === 'system');
+    if (index >= 0) return { ...current, messages: current.messages.map((message, i) => i === index ? { ...message, content } : message) };
+    if (!content) return current;
+    return { ...current, messages: [{ role: 'system', content }, ...current.messages] };
+  });
+
+  async function close() {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    if (timer.current !== undefined) window.clearTimeout(timer.current);
+    if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current);
+    if (checkpointTimer.current !== undefined) window.clearInterval(checkpointTimer.current);
+    await queue.current.catch(() => undefined);
+    let current = latest.current;
+    let changed = fingerprint({ data: current.data, status: current.status }) !== fingerprint(baseline.current);
+    if (changed && current.token && leaseState === 'held') {
+      await persistRef.current({ data: current.data, status: current.status });
+      current = latest.current;
+      changed = fingerprint({ data: current.data, status: current.status }) !== fingerprint(baseline.current);
+    }
+    const unsaved = changed && (!lastSaveSucceeded.current || !current.token || leaseState !== 'held');
+    if (userId) {
+      if (unsaved) localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, JSON.stringify({ data: current.data, status: current.status, version: current.version }));
+      else if (!recoveryDraft) localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
+    }
+    if (current.token) await conversationsApi.releaseLease(projectId, conversation.id, current.token).catch(() => undefined);
+    window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: null, mode: 'view' } }));
+    onClose();
+  }
+
+  function restoreDraft() {
+    if (!recoveryDraft || recoveryDraft.version !== version || leaseState !== 'held') return;
+    setData(structuredClone(recoveryDraft.data));
+    setStatus(recoveryDraft.status);
+    setRecoveryDraft(null);
+  }
+
+  async function loadHistory() {
+    try { setHistory(await conversationsApi.history(projectId, conversation.id) as ConversationHistoryEntry<CanonicalData>[]); }
+    catch (reason) { setError({ reason, fallbackKey: 'requestError' }); }
+  }
+
+  async function restoreVersion(entry: ConversationHistoryEntry<CanonicalData>) {
+    if (!leaseToken || leaseState !== 'held' || status !== 'draft' || saveState !== 'saved') return;
+    if (!window.confirm(t('historyRestoreConfirm'))) return;
+    try {
+      const restored = await conversationsApi.restore(projectId, conversation.id, { version: entry.version, lease_token: leaseToken, expected_version: version });
+      const restoredData = restored.data as CanonicalData;
+      setData(structuredClone(restoredData)); setStatus(restored.status); setVersion(restored.version); setLeaseToken(restored.lease_token ?? leaseToken);
+      baseline.current = { data: structuredClone(restoredData), status: restored.status }; checkpointFingerprint.current = fingerprint({ data: restoredData, status: restored.status }); setSaveState('saved'); setError(null); onSaved(restored as ServerConversation<CanonicalData>);
+      await loadHistory();
+    } catch (reason) { setError({ reason, fallbackKey: 'requestError' }); }
+  }
+
+  const editable = canEdit && leaseState === 'held' && status === 'draft' && !idlePrompt && !idleChoice && !closing;
+  return <aside onPointerDown={noteUserActivity} onKeyDown={noteUserActivity} onInput={noteUserActivity} className="relative w-[min(45vw,620px)] shrink-0 overflow-auto border-l border-hairline bg-surface p-4" aria-label={t('conversationEditor')}>
+    <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-semibold">{t('conversationEditor')}</h2><p className="text-xs text-ink-faint">v{version} · {leaseState === 'held' ? t('editLock') : leaseState === 'busy' ? t('leaseBusy') : leaseState === 'acquiring' ? t('leaseAcquiring') : t('leaseLost')}</p></div><div className="flex items-center gap-2"><select className="h-8 rounded border border-hairline bg-surface-2 px-2 text-xs" value={status} onChange={(event) => setStatus(event.target.value as ConversationStatus)} disabled={!editable} aria-label={t('conversations')}>{(['draft', 'review', 'ready'] as const).map((value) => <option key={value} value={value}>{t(value)}</option>)}</select><Button size="xs" onClick={() => void close()} disabled={closing || idlePrompt || Boolean(idleChoice)}>{closing ? t('saving') : t('close')}</Button></div></header>
+    <p className="mb-3 text-xs text-ink-dim" role="status">{saveState === 'saved' ? t('saved') : saveState === 'pending' ? t('unsaved') : saveState === 'saving' ? t('saving') : (locale === 'ru' ? 'Ошибка сохранения' : 'Save failed')}</p>
+    {error !== null && <div role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{apiErrorText(error.reason, locale, error.fallbackKey)}{saveState === 'error' && <p className="mt-1">{t('saveFailedCopyDraft')}</p>}</div>}
+    {recoveryDraft && <div className="mb-3 rounded border border-hairline bg-surface-2 p-2 text-sm"><p>{locale === 'ru' ? 'Найден локальный черновик. Он не применяется автоматически.' : 'A saved local draft is available. It is not applied automatically.'}</p><div className="mt-2 flex gap-2"><Button size="xs" onClick={restoreDraft} disabled={recoveryDraft.version !== version || leaseState !== 'held'}>{t('restoreDraft')}</Button><Button size="xs" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(recoveryDraft.data, null, 2))}>{t('copyDraft')}</Button></div></div>}
+    <div className="space-y-3">
+      <section className="rounded border border-hairline bg-surface-2 p-3"><label htmlFor="system-prompt" className="mb-1 block text-xs font-semibold uppercase text-ink-dim">{t('systemPrompt')}</label><Textarea id="system-prompt" value={systemIndex >= 0 ? data.messages[systemIndex].content : ''} disabled={!editable} onChange={(event) => updateSystemPrompt(event.target.value)} placeholder={t('optionalSystemPrompt')} /></section>
+      {data.messages.map((message, index) => <section key={index} className="rounded border border-hairline bg-surface-2 p-3"><div className="mb-2 flex items-center gap-2"><label className="text-xs font-semibold uppercase text-ink-dim" htmlFor={`role-${index}`}>{t('role')}</label><select id={`role-${index}`} className="h-7 rounded border border-hairline bg-surface px-2 text-xs" value={message.role} disabled={!editable} onChange={(event) => changeMessage(index, { role: event.target.value as Message['role'] })}>{['system','developer','user','assistant','tool'].map((role) => <option key={role}>{role}</option>)}</select><Button size="xs" variant="ghost" disabled={!editable} onClick={() => setData((current) => ({ ...current, messages: current.messages.filter((_, i) => i !== index) }))}>{t('removeMessage')}</Button></div><Textarea value={message.content} onChange={(event) => changeMessage(index, { content: event.target.value })} disabled={!editable} aria-label={`${message.role} message content`} className="min-h-24" />
+        <details className="mt-2"><summary className="cursor-pointer text-xs text-ink-dim">{t('additionalFields')}</summary><div className="mt-2 space-y-2">{(message.role === 'assistant' || message.role === 'tool') && <label className="block text-xs text-ink-dim">{t('messageName')}<input className="mt-1 h-8 w-full rounded border border-hairline bg-surface px-2 text-xs" value={message.name ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { name: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="block text-xs text-ink-dim">{t('reasoning')}<Textarea className="mt-1 min-h-16" value={message.reasoning ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { reasoning: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="block text-xs text-ink-dim">{t('toolCallsJson')}<Textarea className="mt-1 min-h-20 font-mono text-xs" value={JSON.stringify(message.toolCalls ?? [], null, 2)} disabled={!editable} onChange={(event) => { try { const calls = JSON.parse(event.target.value); if (Array.isArray(calls)) changeMessage(index, { toolCalls: calls }); } catch { /* Preserve the last valid structured value while typing. */ } }} /></label>}{message.role === 'tool' && <label className="block text-xs text-ink-dim">{t('toolCallId')}<input className="mt-1 h-8 w-full rounded border border-hairline bg-surface px-2 text-xs" value={message.toolCallId ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { toolCallId: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="flex items-center gap-2 text-xs text-ink-dim">{t('trainingWeight')}<select className="h-7 rounded border border-hairline bg-surface px-2" value={message.weight ?? 1} disabled={!editable} onChange={(event) => changeMessage(index, { weight: Number(event.target.value) as 0 | 1 })}><option value={1}>1</option><option value={0}>0</option></select></label>}</div></details></section>)}
+      <Button variant="outline" disabled={!editable} onClick={() => setData((current) => ({ ...current, messages: [...current.messages, { role: current.messages.length ? 'assistant' : 'user', content: '' }] }))}>{t('addMessage')}</Button>
+      {canEdit && <section className="rounded border border-hairline bg-surface-2 p-3"><div className="flex items-center justify-between gap-2"><h3 className="text-xs font-semibold text-ink">{t('history')}</h3><Button size="xs" variant="outline" onClick={() => void loadHistory()}>{t('loadHistory')}</Button></div>{status !== 'draft' && <p className="mt-2 text-xs text-ink-dim">{t('historyRestoreHelp')}</p>}{history && <ul className="mt-2 space-y-2">{history.map((entry) => <li key={entry.version} className="flex flex-wrap items-center justify-between gap-2 rounded border border-hairline bg-surface p-2 text-xs"><span>v{entry.version} · {t(entry.status)} · {entry.author_label} · {new Date(entry.created_at).toLocaleString(locale)}</span><Button size="xs" disabled={!editable || saveState !== 'saved'} onClick={() => void restoreVersion(entry)}>{t('restoreVersion')}</Button></li>)}</ul>}</section>}
+    </div>
+    {(idlePrompt || idleChoice) && <div className="absolute inset-0 z-20 flex items-center justify-center bg-surface/95 p-5" role="dialog" aria-modal="true" aria-busy={reacquiring} aria-labelledby="idle-title"><section className="w-full max-w-sm rounded-lg border border-hairline bg-surface p-4 shadow-lg"><h3 id="idle-title" className="text-base font-semibold">{idleChoice === 'busy' ? t('idleBusyTitle') : idleChoice === 'forbidden' ? t('idleForbiddenTitle') : t('idlePromptTitle')}</h3><p className="mt-2 text-sm text-ink-dim">{idleChoice === 'busy' ? t('idleBusyBody') : idleChoice === 'forbidden' ? t('idleForbiddenBody') : t('idlePromptBody')}</p>{draftVersionChanged && <><p className="mt-2 text-sm text-warning">{t('draftVersionChanged')}</p>{recoveryDraft && <details className="mt-2 text-sm"><summary className="cursor-pointer">{t('copyDraft')}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-2 p-2 text-xs">{JSON.stringify({ data: recoveryDraft.data, status: recoveryDraft.status }, null, 2)}</pre><Button size="xs" variant="outline" onClick={() => void navigator.clipboard.writeText(JSON.stringify({ data: recoveryDraft.data, status: recoveryDraft.status }, null, 2))}>{t('copyDraft')}</Button></details>}</>}{error !== null && <p className="mt-2 text-sm text-danger" role="alert">{apiErrorText(error.reason, locale, error.fallbackKey)}</p>}<div className="mt-4 flex flex-wrap justify-end gap-2">{idlePrompt && <Button onClick={() => void resumeAfterIdle()} disabled={reacquiring}>{reacquiring ? t('leaseAcquiring') : t('idleHere')}</Button>}{(idleChoice || idlePrompt) && <><Button variant="outline" onClick={() => void leaveIdleEditor(false)} disabled={reacquiring}>{t('backToViewing')}</Button><Button variant="outline" onClick={() => void leaveIdleEditor(true)} disabled={reacquiring}>{t('copyAndView')}</Button></>}</div></section></div>}
+  </aside>;
+}

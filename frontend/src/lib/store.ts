@@ -4,8 +4,16 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { resolveBrowserTheme, type Theme } from './theme';
 
-export type Theme = 'dark' | 'light';
+export type { Theme } from './theme';
+
+function initialTheme(): Theme {
+  if (typeof window === 'undefined') return 'dark';
+  const savedTheme = window.localStorage.getItem('codataforge.theme');
+  const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  return resolveBrowserTheme(savedTheme, prefersDark);
+}
 
 interface UiState {
   theme: Theme;
@@ -27,8 +35,11 @@ interface UiState {
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
-      theme: 'dark',
-      setTheme: (theme) => set({ theme }),
+      theme: initialTheme(),
+      setTheme: (theme) => {
+        if (typeof window !== 'undefined') window.localStorage.setItem('codataforge.theme', theme);
+        set({ theme });
+      },
       selection: new Set<string>(),
       setSelection: (selection) => set({ selection }),
       clearSelection: () => set({ selection: new Set() }),
@@ -40,7 +51,7 @@ export const useUiStore = create<UiState>()(
       setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
     }),
     {
-      name: 'dataforge-ui',
+      name: 'codataforge-ui',
       partialize: (s) => ({ theme: s.theme }),
     },
   ),

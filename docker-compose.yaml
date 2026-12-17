@@ -1,0 +1,78 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-codataforge}
+      POSTGRES_USER: ${POSTGRES_USER:-codataforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      CDF_DATABASE_URL: ${CDF_DATABASE_URL:?Set CDF_DATABASE_URL in the root .env file}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: ./backend
+    command: ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '$$CDF_TRUSTED_PROXY_IPS'"]
+    environment:
+      CDF_DATABASE_URL: ${CDF_DATABASE_URL:?Set CDF_DATABASE_URL in the root .env file}
+      CDF_COOKIE_SECURE: ${CDF_COOKIE_SECURE:-true}
+      CDF_REGISTRATION_ENABLED: ${CDF_REGISTRATION_ENABLED:-true}
+      CDF_BOOTSTRAP_ADMIN_ENABLED: ${CDF_BOOTSTRAP_ADMIN_ENABLED:-true}
+      CDF_TRUSTED_PROXY_IPS: ${CDF_TRUSTED_PROXY_IPS:-}
+      CDF_JOB_DIR: /data/jobs
+      CDF_MAX_UPLOAD_BYTES: ${CDF_MAX_UPLOAD_BYTES:-536870912}
+    volumes:
+      - job_data:/data/jobs
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      CDF_DATABASE_URL: ${CDF_DATABASE_URL:?Set CDF_DATABASE_URL in the root .env file}
+      CDF_JOB_DIR: /data/jobs
+    volumes:
+      - job_data:/data/jobs
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  job_data:
+

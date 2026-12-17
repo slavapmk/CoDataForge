@@ -1,34 +1,49 @@
-/**
- * Home — the project launcher. Hero wordmark, storage-persistence banner,
- * project grid, and entry points for new/demo projects.
- */
-import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Anvil, FlaskConical, Plus } from 'lucide-react';
-import { toast } from 'sonner';
-import { DEFAULT_MODEL_ID } from '@/engine/registry';
-import { bulkAddExamples } from '@/lib/db';
-import { buildDemoExamples } from '@/lib/demoData';
-import { useProjectCounts, useProjects } from '@/lib/hooks';
-import { createProject } from '@/lib/mutations';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Anvil, Plus } from 'lucide-react';
+import { apiErrorText, projectsApi, type ProjectSummary } from '@/lib/api';
 import { fmtNum } from '@/lib/utils';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { NewProjectDialog } from '@/components/home/NewProjectDialog';
 import { ProjectCard } from '@/components/home/ProjectCard';
-import { StorageBanner } from '@/components/home/StorageBanner';
 import { Button } from '@/components/ui/Button';
-import { Spinner } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { preferredLocale, translate } from '@/lib/locale';
 
 export function HomePage() {
-  const navigate = useNavigate();
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [searchParams, setSearchParams] = useSearchParams();
-  const projects = useProjects();
-  const counts = useProjectCounts();
+  const [projects, setProjects] = useState<ProjectSummary[]>();
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<unknown | null>(null);
   const [newOpen, setNewOpen] = useState(false);
-  const [creatingDemo, setCreatingDemo] = useState(false);
 
-  // Deep link: /#/?new=1 opens the create dialog (used by the shell + docs).
+  const refresh = useCallback(async () => {
+    try {
+      const page = await projectsApi.list(null, 50);
+      setProjects(page.items);
+      setNextCursor(page.next_cursor);
+      setError(null);
+    } catch (reason) {
+      setError(reason);
+    }
+  }, []);
+
+  const loadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await projectsApi.list(nextCursor, 50);
+      setProjects((current) => [...(current ?? []), ...page.items]);
+      setNextCursor(page.next_cursor);
+    } catch (reason) {
+      setError(reason);
+    } finally { setLoadingMore(false); }
+  };
+
+  useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
     if (searchParams.get('new') === '1') {
       setNewOpen(true);
@@ -38,99 +53,22 @@ export function HomePage() {
     }
   }, [searchParams, setSearchParams]);
 
-  const totalExamples = counts
-    ? Object.values(counts).reduce((sum, n) => sum + n, 0)
-    : undefined;
-
-  const loadDemo = async () => {
-    if (creatingDemo) return;
-    setCreatingDemo(true);
-    try {
-      const project = await createProject({
-        name: 'Demo: DataForge tour',
-        description:
-          'A guided sample covering SFT, DPO, KTO and RL examples. Reasoning traces and tool calls included.',
-        datasetType: 'sft',
-        targetModelId: DEFAULT_MODEL_ID,
-      });
-      await bulkAddExamples(buildDemoExamples(project.id));
-      toast.success('Demo project ready');
-      navigate(`/p/${project.id}/data`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create the demo project');
-      setCreatingDemo(false);
-    }
-  };
-
-  const actionButtons = (
-    <>
-      <Button variant="solid" onClick={() => setNewOpen(true)} disabled={creatingDemo}>
-        <Plus /> New project
-      </Button>
-      <Button variant="outline" onClick={loadDemo} disabled={creatingDemo}>
-        {creatingDemo ? <Spinner /> : <FlaskConical />} Load demo project
-      </Button>
-    </>
-  );
-
-  return (
-    <div className="min-h-screen">
-      <SiteHeader />
-
-      <main className="mx-auto w-full max-w-5xl space-y-5 px-4 pb-16 pt-5">
-        <StorageBanner />
-
-        <section className="texture-brushed animate-rise rounded-(--radius-panel) border border-hairline px-6 py-10 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">DataForge Studio</h1>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-ink-dim">
-            The fine-tuning dataset workbench. 100% local. Your data never leaves this browser.
-          </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-            <span className="inline-flex items-center gap-2 rounded-(--radius-control) border border-hairline bg-surface/70 px-2.5 py-1">
-              <span className="tech-label">Projects</span>
-              <span className="font-mono text-[13px] tabular-nums text-ink">
-                {fmtNum(projects?.length)}
-              </span>
-            </span>
-            <span className="inline-flex items-center gap-2 rounded-(--radius-control) border border-hairline bg-surface/70 px-2.5 py-1">
-              <span className="tech-label">Examples</span>
-              <span className="font-mono text-[13px] tabular-nums text-ink">
-                {fmtNum(totalExamples)}
-              </span>
-            </span>
-          </div>
-        </section>
-
-        {projects && projects.length === 0 ? (
-          <EmptyState
-            icon={Anvil}
-            title="Forge your first dataset"
-            description="Create a project or load the demo to start building instruction, preference and RL training data, entirely in your browser."
-            className="animate-rise"
-            action={<div className="flex flex-wrap items-center justify-center gap-2">{actionButtons}</div>}
-          />
-        ) : projects ? (
-          <section className="animate-rise space-y-3" aria-label="Projects">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="tech-label">Projects · {fmtNum(projects.length)}</h2>
-              <div className="flex items-center gap-2">{actionButtons}</div>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {projects.map((p, i) => (
-                <div
-                  key={p.id}
-                  className="animate-rise"
-                  style={{ animationDelay: `${Math.min(i, 9) * 35}ms` }}
-                >
-                  <ProjectCard project={p} exampleCount={counts?.[p.id]} />
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-      </main>
-
-      <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
-    </div>
-  );
+  const action = <Button variant="solid" onClick={() => setNewOpen(true)}><Plus /> {t('newProject')}</Button>;
+  return <div className="min-h-screen">
+    <SiteHeader />
+    <main className="mx-auto w-full max-w-5xl space-y-5 px-4 pb-16 pt-5">
+      <div className="flex justify-end"><Link to="/trash" className="text-xs text-accent hover:underline">{t('projectTrash')}</Link></div>
+      <section className="texture-brushed animate-rise rounded-(--radius-panel) border border-hairline px-6 py-10 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">CoDataForge</h1>
+        <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-ink-dim">{t('serverProjectsIntro')}</p>
+        <div className="mt-5 inline-flex items-center gap-2 rounded-(--radius-control) border border-hairline bg-surface/70 px-2.5 py-1"><span className="tech-label">{t('projectsLoaded')}</span><span className="font-mono text-[13px] tabular-nums text-ink">{fmtNum(projects?.length)}</span></div>
+      </section>
+      {error ? <EmptyState icon={Anvil} title={t('projectLoadError')} description={apiErrorText(error, locale, 'projectLoadError')} action={<Button onClick={() => void refresh()}>{t('retry')}</Button>} /> : projects && projects.length === 0 ? <EmptyState icon={Anvil} title={t('firstProject')} description={t('projectEmpty')} action={action} /> : projects ? <section className="animate-rise space-y-3" aria-label={t('projectsLoaded')}>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="tech-label">{t('projectsLoaded')} · {fmtNum(projects.length)}</h2>{action}</div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{projects.map((project, i) => <div key={project.id} className="animate-rise" style={{ animationDelay: `${Math.min(i, 9) * 35}ms` }}><ProjectCard project={project} exampleCount={undefined} onChanged={() => void refresh()} /></div>)}</div>
+        {nextCursor && <div className="flex justify-center"><Button variant="outline" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? t('wait') : t('loadMoreProjects')}</Button></div>}
+      </section> : null}
+    </main>
+    <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} onCreated={() => void refresh()} />
+  </div>;
 }

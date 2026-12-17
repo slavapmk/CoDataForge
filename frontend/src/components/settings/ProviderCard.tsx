@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Input';
 import { Spinner, Switch } from '@/components/ui/Controls';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const KEY_PLACEHOLDERS: Partial<Record<ProviderId, string>> = {
   openai: 'sk-…',
@@ -53,16 +54,18 @@ const OLLAMA_COMMANDS = [
   { label: 'Linux', command: 'export OLLAMA_ORIGINS="*"' },
 ];
 
-async function copyCommand(command: string): Promise<void> {
+async function copyCommand(command: string, locale: 'en' | 'ru'): Promise<void> {
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   try {
     await navigator.clipboard.writeText(command);
-    toast.success('Command copied to clipboard');
+    toast.success(t('commandCopied'));
   } catch {
-    toast.error('Clipboard unavailable. Copy the command manually.');
+    toast.error(t('clipboardUnavailable'));
   }
 }
 
-function CommandRow({ label, command }: { label: string; command: string }) {
+function CommandRow({ label, command, locale }: { label: string; command: string; locale: 'en' | 'ru' }) {
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   return (
     <div className="flex items-center gap-1.5">
       <span className="tech-label w-18 shrink-0">{label}</span>
@@ -75,8 +78,8 @@ function CommandRow({ label, command }: { label: string; command: string }) {
       <Button
         variant="ghost"
         size="icon"
-        aria-label={`Copy ${label} command`}
-        onClick={() => void copyCommand(command)}
+        aria-label={`${label}: ${t('copyCommand')}`}
+        onClick={() => void copyCommand(command, locale)}
       >
         <Copy />
       </Button>
@@ -84,22 +87,21 @@ function CommandRow({ label, command }: { label: string; command: string }) {
   );
 }
 
-function OllamaCorsHelp() {
+function OllamaCorsHelp({ locale }: { locale: 'en' | 'ru' }) {
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   return (
     <div className="space-y-2 rounded-(--radius-control) border border-info/30 bg-info/5 p-2.5">
       <p className="flex items-start gap-1.5 text-[13px] text-ink-dim">
         <Info className="mt-px size-4 shrink-0 text-info" />
         <span>
-          To let this deployed app reach a local Ollama, allow browser origins, then
-          restart Ollama:
+          {t('ollamaCorsHelp')}
         </span>
       </p>
       {OLLAMA_COMMANDS.map((c) => (
-        <CommandRow key={c.label} label={c.label} command={c.command} />
+        <CommandRow key={c.label} label={c.label} command={c.command} locale={locale} />
       ))}
       <p className="text-[13px] text-ink-faint">
-        Safari blocks HTTPS→localhost calls; use Chrome, Edge or Firefox for local
-        models.
+        {t('safariLocalModels')}
       </p>
     </div>
   );
@@ -112,6 +114,8 @@ export function ProviderCard({
   adapter: ProviderAdapter;
   initial: ProviderConfig | undefined;
 }) {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [cfg, setCfg] = useState<ProviderConfig>(() => ({
     id: adapter.id,
     apiKey: '',
@@ -174,7 +178,7 @@ export function ProviderCard({
         <Switch
           checked={cfg.enabled}
           onCheckedChange={(enabled) => apply({ enabled }, true)}
-          aria-label={`Enable ${adapter.label}`}
+          aria-label={`${t('enableProvider')} ${adapter.label}`}
         />
       </div>
 
@@ -182,7 +186,7 @@ export function ProviderCard({
         <div className="space-y-3 p-3">
           {!isOllama && (
             <div>
-              <Label htmlFor={`${adapter.id}-api-key`}>API key</Label>
+              <Label htmlFor={`${adapter.id}-api-key`}>{t('apiKey')}</Label>
               <div className="relative">
                 <Input
                   id={`${adapter.id}-api-key`}
@@ -197,7 +201,7 @@ export function ProviderCard({
                 <button
                   type="button"
                   onClick={() => setShowKey((s) => !s)}
-                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                  aria-label={t(showKey ? 'hideApiKey' : 'showApiKey')}
                   className="absolute inset-y-0 right-0 flex items-center px-2 text-ink-faint transition-colors duration-100 hover:text-ink"
                 >
                   {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -207,7 +211,7 @@ export function ProviderCard({
           )}
 
           <div>
-            <Label htmlFor={`${adapter.id}-model`}>Default model</Label>
+            <Label htmlFor={`${adapter.id}-model`}>{t('defaultModel')}</Label>
             <Input
               id={`${adapter.id}-model`}
               value={cfg.defaultModel ?? ''}
@@ -230,11 +234,11 @@ export function ProviderCard({
               <ChevronRight
                 className={cn('size-3.5 transition-transform duration-100', advancedOpen && 'rotate-90')}
               />
-              Advanced
+              {t('advanced')}
             </button>
             {advancedOpen && (
               <div id={`${adapter.id}-advanced`} className="mt-2">
-                <Label htmlFor={`${adapter.id}-base-url`}>Base URL</Label>
+                <Label htmlFor={`${adapter.id}-base-url`}>{t('baseUrl')}</Label>
                 <Input
                   id={`${adapter.id}-base-url`}
                   value={cfg.baseUrl ?? adapter.defaultBaseUrl}
@@ -248,17 +252,17 @@ export function ProviderCard({
             )}
           </div>
 
-          {isOllama && <OllamaCorsHelp />}
+          {isOllama && <OllamaCorsHelp locale={locale} />}
 
           <div className="flex min-w-0 items-center gap-2">
             <Button onClick={() => void runTest()} disabled={testDisabled}>
-              {testing ? <Spinner /> : <PlugZap />} Test
+              {testing ? <Spinner /> : <PlugZap />} {t('testConnection')}
             </Button>
             {result &&
               (result.ok ? (
                 <Badge tone="ok">
                   <CircleCheck className="size-3 shrink-0" />
-                  Connected · {result.latencyMs}ms
+                    {t('connected')} · {result.latencyMs}ms
                 </Badge>
               ) : (
                 <Badge tone="danger" className="min-w-0" title={result.message}>

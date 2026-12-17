@@ -1,0 +1,12 @@
+services:
+  frontend:
+    ports: []
+    networks:
+      default: {}
+      external_proxy:
+        aliases: [codataforge-web]
+
+networks:
+  external_proxy:
+    external: true
+    name: ${EXTERNAL_PROXY_NETWORK:-codataforge-proxy}

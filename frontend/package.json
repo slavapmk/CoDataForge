@@ -1,9 +1,9 @@
 {
-  "name": "dataforge-studio",
+  "name": "codataforge",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "DataForge Studio V2 — the fine-tuning dataset workbench. 100% client-side, your data never leaves your machine.",
+  "description": "CoDataForge is a self-hosted workspace for collaboratively authoring and reviewing fine-tuning conversations.",
   "packageManager": "pnpm@9.15.1",
   "engines": {
     "node": ">=22.0.0"

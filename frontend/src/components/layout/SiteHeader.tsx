@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/Button';
 import { Tip } from '@/components/ui/Tooltip';
 import { useUiStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
+import { preferredLocale, translate } from '@/lib/locale';
+import { authApi } from '@/lib/auth';
 
 export const GITHUB_URL = 'https://github.com/natekali/dataforge';
 
@@ -42,21 +44,23 @@ function navLinkClass(isActive: boolean): string {
 }
 
 export function SiteHeader() {
+  const locale = preferredLocale();
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   const themeLabel = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
 
   return (
     <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-surface px-4">
-      <Link to="/" className="flex items-center gap-2" aria-label="DataForge Studio home">
+      <Link to="/" className="flex items-center gap-2" aria-label="CoDataForge home">
         <BrandMark className="size-5" />
-        <span className="text-sm font-semibold tracking-tight text-ink">DataForge Studio</span>
+        <span className="text-sm font-semibold tracking-tight text-ink">CoDataForge</span>
         <span className="tech-label mt-px">v2</span>
       </Link>
 
       <nav aria-label="Primary" className="flex items-center gap-0.5">
+        <Button size="xs" variant="ghost" aria-label="Change language" onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
         <NavLink to="/" end className={({ isActive }) => navLinkClass(isActive)}>
-          Projects
+          {translate(locale, 'projects')}
         </NavLink>
         <NavLink to="/settings" className={({ isActive }) => navLinkClass(isActive)}>
           Settings
@@ -67,7 +71,7 @@ export function SiteHeader() {
             variant="ghost"
             size="icon"
             aria-label={themeLabel}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); void authApi.updatePreferences({ theme: next }).catch(() => undefined); }}
           >
             {theme === 'dark' ? <Sun /> : <Moon />}
           </Button>

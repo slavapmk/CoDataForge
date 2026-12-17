@@ -15,6 +15,8 @@ import { useUiStore } from '@/lib/store';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { fmtNum } from '@/lib/utils';
 import type { Project } from '@/engine/types';
+import { preferredLocale } from '@/lib/locale';
+import { authApi } from '@/lib/auth';
 
 /** True on macOS, where the palette shortcut renders as ⌘ instead of Ctrl. */
 function isMacPlatform(): boolean {
@@ -25,6 +27,7 @@ function isMacPlatform(): boolean {
 const PALETTE_HINT = isMacPlatform() ? '⌘ K' : 'Ctrl K';
 
 export function TopBar({ project }: { project: Project }) {
+  const locale = preferredLocale();
   const counts = useProjectCounts();
   const canUndo = useUndoStore((s) => s.undoStack.length > 0);
   const canRedo = useUndoStore((s) => s.redoStack.length > 0);
@@ -56,6 +59,7 @@ export function TopBar({ project }: { project: Project }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
+        <Button size="xs" variant="ghost" aria-label="Change language" onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>
         <JobIndicator />
         <Tip label="Undo (Ctrl+Z)">
           <Button
@@ -94,7 +98,7 @@ export function TopBar({ project }: { project: Project }) {
             variant="ghost"
             size="icon"
             aria-label={themeLabel}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); void authApi.updatePreferences({ theme: next }).catch(() => undefined); }}
           >
             {theme === 'dark' ? <Sun /> : <Moon />}
           </Button>
@@ -104,7 +108,7 @@ export function TopBar({ project }: { project: Project }) {
             href={GITHUB_URL}
             target="_blank"
             rel="noreferrer"
-            aria-label="DataForge on GitHub"
+            aria-label="CoDataForge on GitHub"
             className="flex size-7 items-center justify-center rounded-(--radius-control) text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
           >
             <GitHubMark className="size-4" />

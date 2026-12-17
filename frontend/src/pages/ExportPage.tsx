@@ -36,6 +36,10 @@ import {
 import { FrameworkCard } from '@/components/export/FrameworkCard';
 import { ExportOptionsPanel } from '@/components/export/ExportOptionsPanel';
 import { ExportPreview } from '@/components/export/ExportPreview';
+import { ServerExportJobs } from '@/components/export/ServerExportJobs';
+import { useAuthUserId } from '@/components/auth/AuthGate';
+import { projectsApi, type ProjectSummary } from '@/lib/api';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const NO_FILTERS: ExampleFilters = {};
 const PAGE = { offset: 0, limit: 250000 };
@@ -90,6 +94,9 @@ function nextPaint(): Promise<void> {
 
 export function ExportPage() {
   const { projectId } = useParams<{ projectId: string }>();
+  const userId = useAuthUserId();
+  const locale = preferredLocale();
+  const [serverProject, setServerProject] = useState<ProjectSummary | null | undefined>(undefined);
   const project = useProject(projectId);
   const data = useFilteredExamples(projectId, NO_FILTERS, PAGE);
 
@@ -101,6 +108,13 @@ export function ExportPage() {
   const [includeReasoning, setIncludeReasoning] = useState(true);
   const [stripPriorThinking, setStripPriorThinking] = useState(true);
   const [building, setBuilding] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (!projectId) { setServerProject(null); return; }
+    void projectsApi.get(projectId).then((row) => { if (alive) setServerProject(row); }).catch(() => { if (alive) setServerProject(null); });
+    return () => { alive = false; };
+  }, [projectId]);
 
   const rows = data?.rows;
 
@@ -239,11 +253,13 @@ export function ExportPage() {
     }
   }
 
-  if (project === undefined || data === undefined) {
+  if (serverProject) {
+    return <div className="h-full overflow-y-auto"><main className="mx-auto max-w-5xl space-y-4 p-6"><header><h1 className="text-lg font-semibold text-ink">{serverProject.name}</h1><p className="text-sm text-ink-dim">{serverProject.description}</p><p className="mt-1 text-xs text-ink-faint">{translate(locale, 'serverExportDescription')}</p></header>{projectId && <ServerExportJobs projectId={projectId} userId={userId} />}</main></div>;
+  }
+
+  if (serverProject === undefined || project === undefined || data === undefined) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <Spinner className="size-5" />
-      </div>
+      <div className="h-full overflow-y-auto"><div className="mx-auto max-w-5xl space-y-4 p-6">{projectId && <ServerExportJobs projectId={projectId} userId={userId} />}<div className="flex items-center justify-center"><Spinner className="size-5" /></div></div></div>
     );
   }
 

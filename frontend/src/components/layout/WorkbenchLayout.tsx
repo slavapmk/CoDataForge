@@ -2,7 +2,7 @@
  * The frame every project page lives in: NavRail on the left, TopBar above,
  * page content in a no-overflow main region (pages own their own scroll).
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Outlet, useParams } from 'react-router-dom';
 import { CircleAlert } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/Button';
@@ -10,13 +10,34 @@ import { Spinner } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { NavRail } from '@/components/layout/NavRail';
 import { TopBar } from '@/components/layout/TopBar';
-import { useProject, useProjects } from '@/lib/hooks';
+import { PresenceIndicator } from '@/components/layout/PresenceIndicator';
+import { projectsApi, type ProjectSummary } from '@/lib/api';
 import { useUndoStore } from '@/lib/undo';
+import type { Project } from '@/engine/types';
+import { ApiError } from '@/lib/api';
+import { getActiveShareToken, setShareLoginRequired } from '@/lib/shareContext';
 
 export function WorkbenchLayout() {
   const { projectId } = useParams<{ projectId: string }>();
-  const projects = useProjects();
-  const project = useProject(projectId);
+  const [project, setProject] = useState<Project | undefined>();
+  const [projectRole, setProjectRole] = useState<ProjectSummary['my_role']>();
+  const [notFound, setNotFound] = useState(false);
+  const [authEpoch, setAuthEpoch] = useState(0);
+  useEffect(() => { const retry = () => setAuthEpoch((value) => value + 1); window.addEventListener('auth-session-updated', retry); return () => window.removeEventListener('auth-session-updated', retry); }, []);
+  useEffect(() => {
+    let active = true;
+    if (!projectId) return;
+    setNotFound(false);
+    void projectsApi.get(projectId).then((item: ProjectSummary) => {
+      if (active) setProject({ id: item.id, name: item.name, description: item.description, datasetType: item.dataset_type === 'dpo' ? 'preference' : item.dataset_type, targetModelId: item.target_model_id || null, createdAt: Date.parse(item.created_at), updatedAt: Date.parse(item.updated_at) });
+      if (active) setProjectRole(item.my_role);
+    }).catch((reason: unknown) => {
+      if (!active) return;
+      if (reason instanceof ApiError && reason.status === 401 && getActiveShareToken()) { setShareLoginRequired(true); return; }
+      setNotFound(true);
+    });
+    return () => { active = false; };
+  }, [projectId, authEpoch]);
 
   // Undo history must never cross projects: clear it when the project
   // changes and when the workbench unmounts.
@@ -25,13 +46,13 @@ export function WorkbenchLayout() {
   }, [projectId]);
 
   // Projects are loaded and the id is not among them → friendly dead end.
-  if (projects && !projects.some((p) => p.id === projectId)) {
+  if (notFound) {
     return (
       <div className="flex h-screen items-center justify-center p-6">
         <EmptyState
           icon={CircleAlert}
           title="Project not found"
-          description="This project does not exist in this browser's local storage. It may have been deleted, or the link came from a different machine."
+          description="This project is unavailable or you do not have access to it."
           action={
             <Link to="/" className={buttonVariants({ variant: 'solid', size: 'sm' })}>
               Back to projects
@@ -43,7 +64,7 @@ export function WorkbenchLayout() {
     );
   }
 
-  // Dexie live queries still resolving on first paint.
+  // Server project response is resolving.
   if (!project) {
     return (
       <div className="flex h-screen items-center justify-center" aria-busy="true">
@@ -54,9 +75,10 @@ export function WorkbenchLayout() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <NavRail />
+      <NavRail canManageShares={projectRole === 'owner' || projectRole === 'co_owner'} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar project={project} />
+        <PresenceIndicator projectId={project.id} />
         <main className="min-h-0 flex-1 overflow-hidden">
           <Outlet />
         </main>

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogClose, DialogContent, DialogFooter } from '@/components/ui/Dialog';
 import { Input, Label } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Controls';
+import { preferredLocale, translate } from '@/lib/locale';
 
 /** Provider rows travel without their API keys. */
 type BackupProvider = Omit<ProviderConfig, 'apiKey'> & { apiKey?: string };
@@ -55,6 +56,8 @@ function Stat({ label, value }: { label: string; value: number }) {
 }
 
 export function BackupSection() {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const fileRef = useRef<HTMLInputElement>(null);
   const [building, setBuilding] = useState(false);
   const [pending, setPending] = useState<ParsedBackup | null>(null);
@@ -86,11 +89,9 @@ export function BackupSection() {
       a.download = `dataforge-backup-${dateStamp()}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success(
-        `Backup saved: ${fmtNum(projects.length)} projects, ${fmtNum(examples.length)} examples`,
-      );
+      toast.success(`${t('backupSaved')}: ${fmtNum(projects.length)} ${t('projectsLabel').toLowerCase()}, ${fmtNum(examples.length)} ${t('examplesLabel').toLowerCase()}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Backup failed');
+      toast.error(err instanceof Error ? err.message : t('backupFailed'));
     } finally {
       setBuilding(false);
     }
@@ -105,20 +106,20 @@ export function BackupSection() {
     try {
       raw = JSON.parse(await file.text());
     } catch {
-      toast.error('Could not read backup. The file is not valid JSON.');
+      toast.error(t('backupInvalidJson'));
       return;
     }
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      toast.error('Not a DataForge backup file');
+      toast.error(t('notDataForgeBackup'));
       return;
     }
     const rec = raw as Record<string, unknown>;
     if (rec['version'] !== 2) {
-      toast.error('Unsupported backup version. Expected a DataForge V2 backup.');
+      toast.error(t('backupUnsupportedVersion'));
       return;
     }
     if (!Array.isArray(rec['projects']) || !Array.isArray(rec['examples'])) {
-      toast.error('Backup is missing its projects/examples arrays');
+      toast.error(t('backupMissingArrays'));
       return;
     }
     setPending({
@@ -135,7 +136,7 @@ export function BackupSection() {
     try {
       await db.projects.bulkPut(pending.projects);
       await withUndo(
-        `Restore backup (${fmtNum(pending.examples.length)} examples)`,
+        t('restoreBackup'),
         pending.examples.map((ex) => ex.id),
         async () => {
           await db.examples.bulkPut(pending.examples);
@@ -147,12 +148,10 @@ export function BackupSection() {
         await db.providers.put({ ...p, apiKey: p.apiKey ?? existing?.apiKey ?? '' });
       }
       if (pending.settings.length > 0) await db.settings.bulkPut(pending.settings);
-      toast.success(
-        `Restored ${fmtNum(pending.projects.length)} projects, ${fmtNum(pending.examples.length)} examples`,
-      );
+      toast.success(`${t('backupRestored')}: ${fmtNum(pending.projects.length)} ${t('projectsLabel').toLowerCase()}, ${fmtNum(pending.examples.length)} ${t('examplesLabel').toLowerCase()}`);
       setPending(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Restore failed');
+      toast.error(err instanceof Error ? err.message : t('restoreFailed'));
     } finally {
       setRestoring(false);
     }
@@ -163,10 +162,9 @@ export function BackupSection() {
       <div className="panel divide-y divide-hairline">
         <div className="flex items-center justify-between gap-3 px-3 py-2.5">
           <div className="min-w-0">
-            <div className="text-sm text-ink">Full backup</div>
+            <div className="text-sm text-ink">{t('backupLegacyTitle')}</div>
             <p className="text-[13px] text-ink-dim">
-              Projects, examples, provider settings and app settings in one JSON file.
-              API keys and access tokens are never included.
+              {t('backupLegacyHelp')}
             </p>
           </div>
           <Button
@@ -175,27 +173,26 @@ export function BackupSection() {
             onClick={() => void downloadBackup()}
             disabled={building}
           >
-            {building ? <Spinner /> : <Download />} Download full backup
+            {building ? <Spinner /> : <Download />} {t('downloadBackup')}
           </Button>
         </div>
 
         <div className="flex items-center justify-between gap-3 px-3 py-2.5">
           <div className="min-w-0">
-            <div className="text-sm text-ink">Restore</div>
+            <div className="text-sm text-ink">{t('restoreBackup')}</div>
             <p className="text-[13px] text-ink-dim">
-              Merge a backup file into this browser's data. Rows with matching ids are
-              overwritten.
+              {t('restoreDialogHelp')}
             </p>
           </div>
           <Button className="shrink-0" onClick={() => fileRef.current?.click()}>
-            <Upload /> Restore backup
+            <Upload /> {t('restoreBackup')}
           </Button>
           <input
             ref={fileRef}
             type="file"
             accept=".json,application/json"
             className="hidden"
-            aria-label="Backup file"
+            aria-label={t('backupFile')}
             onChange={(e) => void onFileSelected(e)}
           />
         </div>
@@ -209,27 +206,26 @@ export function BackupSection() {
       >
         {pending && (
           <DialogContent
-            title="Restore backup"
-            description="Merges into your current data by id."
+            title={t('restoreDialogTitle')}
+            description={t('restoreDialogHelp')}
           >
             <p className="text-[13px] leading-relaxed text-ink-dim">
-              Nothing is deleted, but existing projects, examples, provider settings and
-              app settings with matching ids will be overwritten by the backup contents.
+              {t('restoreLegacyWarning')}
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <Stat label="Projects" value={pending.projects.length} />
-              <Stat label="Examples" value={pending.examples.length} />
-              <Stat label="Providers" value={pending.providers.length} />
-              <Stat label="Settings" value={pending.settings.length} />
+              <Stat label={t('projectsLabel')} value={pending.projects.length} />
+              <Stat label={t('examplesLabel')} value={pending.examples.length} />
+              <Stat label={t('providersLabel')} value={pending.providers.length} />
+              <Stat label={t('settingsLabel')} value={pending.settings.length} />
             </div>
             <DialogFooter>
               <DialogClose asChild>
                 <Button variant="ghost" disabled={restoring}>
-                  Cancel
+                  {t('cancel')}
                 </Button>
               </DialogClose>
               <Button variant="solid" onClick={() => void restore()} disabled={restoring}>
-                {restoring && <Spinner />} Restore
+                {restoring && <Spinner />} {t('restore')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -240,6 +236,8 @@ export function BackupSection() {
 }
 
 export function DangerZone() {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -252,7 +250,7 @@ export function DangerZone() {
       window.location.reload();
     } catch (err) {
       setDeleting(false);
-      toast.error(err instanceof Error ? err.message : 'Could not delete the database');
+      toast.error(err instanceof Error ? err.message : t('databaseDeleteFailed'));
     }
   }
 
@@ -260,11 +258,8 @@ export function DangerZone() {
     <>
       <div className="flex items-center justify-between gap-3 rounded-(--radius-panel) border border-danger/40 bg-danger/5 px-3 py-2.5">
         <div className="min-w-0">
-          <div className="text-sm font-medium text-ink">Delete all data</div>
-          <p className="text-[13px] text-ink-dim">
-            Wipes every project, example, job, provider config and cached response from
-            this browser. This cannot be undone.
-          </p>
+          <div className="text-sm font-medium text-ink">{t('deleteLocalData')}</div>
+          <p className="text-[13px] text-ink-dim">{t('deleteLocalDataHelp')}</p>
         </div>
         <Button
           variant="danger"
@@ -274,7 +269,7 @@ export function DangerZone() {
             setOpen(true);
           }}
         >
-          <Trash2 /> Delete all data
+          <Trash2 /> {t('deleteEverything')}
         </Button>
       </div>
 
@@ -285,17 +280,15 @@ export function DangerZone() {
         }}
       >
         <DialogContent
-          title="Delete all data"
-          description="Permanently erases the local database."
+          title={t('deleteLocalData')}
+          description={t('deleteLocalDataConfirmHelp')}
         >
           <p className="text-[13px] leading-relaxed text-ink-dim">
-            Everything DataForge has stored in this browser will be erased and the app
-            will reload empty. There is no undo and no recovery. Download a backup
-            first if you might need this data again.
+            {t('deleteLocalDataConfirmHelp')}
           </p>
           <div className="mt-3">
             <Label htmlFor="confirm-delete-all">
-              Type <span className="font-mono text-danger">DELETE</span> to confirm
+              {t('typeToConfirm')} <span className="font-mono text-danger">DELETE</span>
             </Label>
             <Input
               id="confirm-delete-all"
@@ -309,7 +302,7 @@ export function DangerZone() {
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="ghost" disabled={deleting}>
-                Cancel
+                {t('cancel')}
               </Button>
             </DialogClose>
             <Button
@@ -317,7 +310,7 @@ export function DangerZone() {
               disabled={confirmText !== 'DELETE' || deleting}
               onClick={() => void wipeEverything()}
             >
-              {deleting ? <Spinner /> : <Trash2 />} Delete everything
+              {deleting ? <Spinner /> : <Trash2 />} {t('deleteEverything')}
             </Button>
           </DialogFooter>
         </DialogContent>
