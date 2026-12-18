@@ -40,7 +40,7 @@ export function GitHubMark({ className }: { className?: string }) {
 
 function navLinkClass(isActive: boolean): string {
   return cn(
-    'rounded-(--radius-control) px-2.5 py-1 text-[13px] font-medium transition-colors duration-100 max-[360px]:px-1',
+    'rounded-(--radius-control) px-2.5 py-1 text-[13px] font-medium transition-colors duration-100 max-[420px]:min-h-11 max-[420px]:min-w-11 max-[360px]:px-1',
     isActive ? 'text-accent' : 'text-ink-dim hover:bg-surface-3 hover:text-ink',
   );
 }
@@ -57,13 +57,13 @@ export function SiteHeader() {
   return (
     <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-surface px-4 max-[420px]:px-2">
       <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2 max-[420px]:gap-1.5" aria-label={locale === 'ru' ? 'CoDataForge: главная страница' : 'CoDataForge home'}>
-        <BrandMark className="size-5" />
-        <span className="text-sm font-semibold tracking-tight text-ink">CoDataForge</span>
+        <BrandMark className="size-5 max-[360px]:hidden" />
+        <span className="text-sm font-semibold tracking-tight text-ink max-[360px]:text-xs">CoDataForge</span>
         <span className="tech-label mt-px max-[420px]:hidden">v2</span>
       </Link>
 
       <nav aria-label={locale === 'ru' ? 'Основная навигация' : 'Primary'} className="flex shrink-0 items-center gap-0.5 max-[360px]:gap-0">
-        {!account && <Button size="xs" variant="ghost" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
+        {!account && <Button size="xs" variant="ghost" className="max-[420px]:min-h-11 max-[420px]:min-w-11" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
         <NavLink to="/" end className={({ isActive }) => navLinkClass(isActive)}>
           <FolderKanban className="hidden size-4 max-[420px]:block" aria-hidden="true" />
           <span className="max-[420px]:sr-only">{translate(locale, 'projects')}</span>
@@ -77,6 +77,7 @@ export function SiteHeader() {
           <Button
             variant="ghost"
             size="icon"
+            className="max-[420px]:min-h-11 max-[420px]:min-w-11"
             aria-label={themeLabel}
             onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); void authApi.updatePreferences({ theme: next }).catch(() => undefined); }}
           >
@@ -90,7 +91,7 @@ export function SiteHeader() {
             target="_blank"
             rel="noreferrer"
             aria-label={locale === 'ru' ? 'CoDataForge на GitHub' : 'CoDataForge on GitHub'}
-            className="flex size-8 items-center justify-center rounded-(--radius-control) text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
+            className="flex size-8 items-center justify-center rounded-(--radius-control) text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink max-[420px]:hidden"
           >
             <GitHubMark className="size-4" />
           </a>

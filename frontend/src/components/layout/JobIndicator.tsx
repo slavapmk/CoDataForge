@@ -44,7 +44,7 @@ export function JobIndicator() {
         <button
           type="button"
           aria-label={locale === 'ru' ? `${jobs.length} ${noun}: показать ход выполнения` : `${jobs.length} active ${noun}: view progress`}
-          className="flex h-8 items-center gap-1.5 rounded-(--radius-control) px-2 text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink"
+          className="flex h-8 items-center gap-1.5 rounded-(--radius-control) px-2 text-ink-dim transition-colors duration-100 hover:bg-surface-3 hover:text-ink max-[420px]:min-h-11 max-[420px]:min-w-11"
         >
           <Spinner className="size-3.5" />
           <span className="font-mono text-xs tabular-nums">

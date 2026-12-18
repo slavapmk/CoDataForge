@@ -89,7 +89,7 @@ export function Spinner({ className }: { className?: string }) {
       role="status"
       aria-label="Loading"
       className={cn(
-        'inline-block size-4 animate-spin rounded-full border-[1.5px] border-hairline-strong border-t-ember-500',
+        'inline-block size-4 animate-spin motion-reduce:animate-none rounded-full border-[1.5px] border-hairline-strong border-t-ember-500',
         className,
       )}
     />

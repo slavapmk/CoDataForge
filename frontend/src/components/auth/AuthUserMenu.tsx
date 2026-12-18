@@ -18,7 +18,7 @@ export function AuthUserMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="icon" variant="ghost" aria-label={`${t('accountMenu')}: ${account.login}`}>
+        <Button size="icon" variant="ghost" className="max-[420px]:min-h-11 max-[420px]:min-w-11" aria-label={`${t('accountMenu')}: ${account.login}`}>
           <UserRound />
         </Button>
       </DropdownMenuTrigger>

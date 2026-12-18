@@ -54,17 +54,17 @@ export function TopBar({ project }: { project: Project }) {
   };
 
   return (
-    <header className="flex h-12 min-w-0 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-surface px-3 max-[420px]:gap-1 max-[420px]:px-2">
+    <header className="flex h-12 min-w-0 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-surface px-3 max-[420px]:gap-1 max-[420px]:px-2 max-[360px]:px-1">
       <div className="flex min-w-0 flex-1 items-center gap-2.5 max-[420px]:gap-1">
         <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink max-[420px]:text-xs">{project.name}</h1>
-        <TypeBadge type={project.datasetType} className="shrink-0" />
+        <TypeBadge type={project.datasetType} className="shrink-0 max-[360px]:hidden" />
         <span className="shrink-0 font-mono text-xs tabular-nums text-ink-dim max-[420px]:hidden">
           {fmtNum(counts?.[project.id])} {locale === 'ru' ? 'примеров' : 'examples'}
         </span>
       </div>
 
       <div className="flex shrink-0 items-center gap-1 max-[420px]:gap-0">
-        {!account && <Button size="xs" variant="ghost" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
+        {!account && <Button size="xs" variant="ghost" className="max-[420px]:min-h-11 max-[420px]:min-w-11" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
         <JobIndicator />
         <Tip label={locale === 'ru' ? 'Отменить (Ctrl+Z)' : 'Undo (Ctrl+Z)'}>
           <Button
@@ -72,6 +72,7 @@ export function TopBar({ project }: { project: Project }) {
             size="icon"
             aria-label={locale === 'ru' ? 'Отменить действие' : 'Undo'}
             disabled={!canUndo}
+            className="max-[420px]:min-h-11 max-[420px]:min-w-11"
             onClick={handleUndo}
           >
             <Undo2 />
@@ -83,6 +84,7 @@ export function TopBar({ project }: { project: Project }) {
             size="icon"
             aria-label={locale === 'ru' ? 'Повторить действие' : 'Redo'}
             disabled={!canRedo}
+            className="max-[420px]:min-h-11 max-[420px]:min-w-11"
             onClick={handleRedo}
           >
             <Redo2 />
@@ -93,6 +95,7 @@ export function TopBar({ project }: { project: Project }) {
           variant="ghost"
           size="sm"
           aria-label={locale === 'ru' ? 'Открыть палитру команд' : 'Open command palette'}
+          className="max-[420px]:min-h-11 max-[420px]:min-w-11"
           onClick={() => setCommandPaletteOpen(true)}
         >
           <Search />
@@ -103,6 +106,7 @@ export function TopBar({ project }: { project: Project }) {
             variant="ghost"
             size="icon"
             aria-label={themeLabel}
+            className="max-[420px]:min-h-11 max-[420px]:min-w-11"
             onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); void authApi.updatePreferences({ theme: next }).catch(() => undefined); }}
           >
             {theme === 'dark' ? <Sun /> : <Moon />}

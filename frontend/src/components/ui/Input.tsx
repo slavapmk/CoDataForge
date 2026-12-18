@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 const fieldClasses = [
   'w-full rounded-(--radius-control) border border-hairline bg-surface-2 px-3 text-sm text-ink',
   'placeholder:text-ink-faint transition-colors duration-100',
-  'hover:border-hairline-strong focus:border-accent/70 focus:outline-none',
+  'hover:border-hairline-strong focus:border-accent/70 focus:outline-none focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
   'disabled:opacity-45 disabled:pointer-events-none',
 ].join(' ');
 
