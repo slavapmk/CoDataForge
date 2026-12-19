@@ -1196,6 +1196,7 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
             raise HTTPException(422, detail={"code": "FORMAT_UNSUPPORTED", "message": "This format and dataset type combination is unsupported"})
         options["format"] = output_format
         options["dataset_type"] = dataset_type
+        options["project_name"] = project.name
         for key in ("split_files", "include_reasoning", "strip_prior_thinking", "include_system"):
             if key in options and not isinstance(options[key], bool):
                 raise HTTPException(422, detail={"code": "JOB_OPTIONS_INVALID", "message": f"{key} must be a boolean"})

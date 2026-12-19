@@ -18,6 +18,19 @@ def output_root() -> Path:
     return root
 
 
+def export_project_info(project_id: str, options: dict) -> dict:
+    """Use the enqueue-time name when present; fall back for jobs created earlier."""
+    info = {"id": project_id}
+    if "project_name" in options:
+        info["name"] = options["project_name"]
+    else:
+        with SessionLocal() as db:
+            project = db.get(Project, project_id)
+            if project:
+                info["name"] = project.name
+    return info
+
+
 def process_one() -> bool:
     artifact = None
     with SessionLocal() as db:
@@ -70,11 +83,7 @@ def process_one() -> bool:
                     break
                 yield from data
                 offset += len(data)
-        project_info = {"id": project_id}
-        with SessionLocal() as db:
-            project_row = db.get(Project, project_id)
-            if project_row:
-                project_info["name"] = project_row.name
+        project_info = export_project_info(project_id, options)
         extension, warnings = write_bundle(snapshot_rows(), fmt, dataset_type, options, project_info, artifact)
         if extension != fmt:
             artifact.rename(output_root() / f"{job_id}.{extension}")
