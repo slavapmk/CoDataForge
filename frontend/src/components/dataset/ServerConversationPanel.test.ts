@@ -180,4 +180,34 @@ describe('ServerConversationPanel snapshot races', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it('preserves an edit made faster than the debounce and releases its lease on navigation unmount', async () => {
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockResolvedValue(snapshot(2, 'quick edit') as never);
+    const release = vi.spyOn(conversationsApi, 'releaseLease').mockResolvedValue(undefined);
+    await mount();
+    await edit('quick edit');
+    await act(async () => root.unmount());
+    expect(save).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('codataforge.draft:u:p:c1')!)).toMatchObject({ version: 1, data: snapshot(1, 'quick edit').data });
+    expect(release).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledWith('p', 'c1', 'token');
+  });
+
+  it('keeps a recoverable draft and releases the lease when the close flush is rejected', async () => {
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockRejectedValue(new Error('save refused'));
+    const release = vi.spyOn(conversationsApi, 'releaseLease').mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    await act(async () => root.render(createElement(ServerConversationPanel, { projectId: 'p', userId: 'u', canEdit: true, conversation: snapshot(1, 'old') as never, onClose, onSaved: vi.fn() })));
+    await edit('rejected edit');
+    const close = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Close')!;
+    await act(async () => close.click());
+    expect(save).toHaveBeenCalledOnce();
+    expect(JSON.parse(localStorage.getItem('codataforge.draft:u:p:c1')!)).toMatchObject({ version: 1, data: snapshot(1, 'rejected edit').data });
+    expect(release).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
 });

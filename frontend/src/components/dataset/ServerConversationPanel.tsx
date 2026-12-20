@@ -68,11 +68,11 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     return JSON.stringify(snapshot);
   }
 
-  function preserveDraft(snapshot = latest.current) {
+  function preserveDraft(snapshot = latest.current, updateState = true) {
     if (!userId) return;
     const draft = { data: structuredClone(snapshot.data), status: snapshot.status, version: snapshot.version };
     localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, JSON.stringify(draft));
-    setRecoveryDraft(draft);
+    if (updateState) setRecoveryDraft(draft);
   }
 
   function releaseOwned(token: string) {
@@ -155,7 +155,22 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
         if (active && !closingRef.current) { setLeaseState('lost'); setError({ reason, fallbackKey: 'requestError' }); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } })); }
       });
     }, 30_000);
-    return () => { active = false; alive.current = false; if (ownedToken.current) void releaseOwned(ownedToken.current); window.clearInterval(heartbeat); if (timer.current !== undefined) window.clearTimeout(timer.current); if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current); if (checkpointTimer.current !== undefined) window.clearInterval(checkpointTimer.current); };
+    return () => {
+      active = false;
+      const snapshot = latest.current;
+      const changed = fingerprint({ data: snapshot.data, status: snapshot.status }) !== fingerprint(baseline.current);
+      // A route change unmounts this panel without running close(). Persist the
+      // latest in-memory edit synchronously before clearing its debounce timer.
+      if (changed && !closingRef.current) {
+        try { preserveDraft(snapshot, false); } catch { /* Keep teardown and lease release reliable. */ }
+      }
+      alive.current = false;
+      if (ownedToken.current) void releaseOwned(ownedToken.current);
+      window.clearInterval(heartbeat);
+      if (timer.current !== undefined) window.clearTimeout(timer.current);
+      if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current);
+      if (checkpointTimer.current !== undefined) window.clearInterval(checkpointTimer.current);
+    };
   }, [projectId, conversation.id, initialLeaseToken, userId, canEdit]);
 
   useEffect(() => {
