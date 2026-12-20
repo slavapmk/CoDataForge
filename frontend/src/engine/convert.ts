@@ -575,7 +575,9 @@ function exampleToAlpacaRow(example: Example): object {
   if (system !== undefined) row['system'] = system.content;
   const user = example.messages.find((m) => m.role === 'user');
   row['instruction'] = user !== undefined ? user.content : '';
-  const assistant = firstAssistant(example);
+  const assistant = example.type === 'preference'
+    ? example.chosen?.find((m) => m.role === 'assistant') ?? firstAssistant(example)
+    : firstAssistant(example);
   row['output'] = assistant !== undefined ? renderContentWithReasoning(assistant) : '';
   return row;
 }
@@ -595,7 +597,7 @@ function exampleToShareGptRow(example: Example): object {
  * - `openai-messages`: full structural passthrough (tool_calls re-wrapped,
  *   reasoning re-inlined as `<think>` blocks, preference/kto columns kept).
  * - `alpaca`: first system → `system`, first user → `instruction`, first
- *   assistant (falling back to chosen/completion) → `output`.
+ *   chosen assistant for preference, otherwise first assistant (with fallback) → `output`.
  * - `sharegpt`: roles mapped to `from` human/gpt/system (tool → observation).
  */
 export function examplesToRows(

@@ -724,6 +724,26 @@ describe('examplesToRows', () => {
     expect(row).toEqual({ instruction: 'Q', output: 'A' });
   });
 
+  it('uses the chosen continuation for preference and the first assistant for sft', () => {
+    const messages = [
+      { role: 'user' as const, content: 'Question' },
+      { role: 'assistant' as const, content: 'Earlier context' },
+      { role: 'assistant' as const, content: 'Later context' },
+    ];
+    const preference = createExample({
+      projectId: PROJECT,
+      type: 'preference',
+      messages,
+      chosen: [{ role: 'assistant', content: 'Preferred' }],
+      rejected: [{ role: 'assistant', content: 'Rejected' }],
+    });
+    const sft = createExample({ projectId: PROJECT, type: 'sft', messages });
+    expect(examplesToRows([preference, sft], 'alpaca')).toEqual([
+      { instruction: 'Question', output: 'Preferred' },
+      { instruction: 'Question', output: 'Earlier context' },
+    ]);
+  });
+
   it('exports preference and kto columns in openai-messages shape', () => {
     const { examples } = rowsToExamples(
       [{ prompt: 'Q', chosen: 'A', rejected: 'B' }],

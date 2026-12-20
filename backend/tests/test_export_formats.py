@@ -127,7 +127,7 @@ class ServerExportFormatTests(unittest.TestCase):
                         else:
                             self.assertEqual(row["messages"][1]["role"], "user")
 
-    def test_canonical_roundtrip_preserves_semantics_and_applies_options(self):
+    def test_canonical_serialization_preserves_fields_and_applies_options(self):
         for fmt in ("json", "jsonl"):
             for typ, source in examples().items():
                 with self.subTest(format=fmt, dataset_type=typ):
@@ -153,12 +153,17 @@ class ServerExportFormatTests(unittest.TestCase):
                     exporters.validate(fmt, typ)
 
     def test_splits_and_unsloth_warning_match_emitted_zip(self):
-        train = {**examples()["sft"], "split": "train"}
-        validation = {**examples()["sft"], "split": "validation"}
-        test = {**examples()["sft"], "split": "test"}
-        _, warnings, files = self.export("unsloth", "sft", [train, validation, test], {"split_files": True})
+        records = []
+        for split in ("train", "validation", "test"):
+            record = examples()["sft"]
+            record["split"] = split
+            record["messages"][1]["content"] = f"marker-{split}"
+            records.append(record)
+        _, warnings, files = self.export("unsloth", "sft", records, {"split_files": True})
         self.assertEqual({"data/train.jsonl", "data/validation.jsonl", "data/test.jsonl"}, {name for name in files if name.startswith("data/")})
-        self.assertEqual(["train", "validation", "test"], [json.loads(files[f"data/{split}.jsonl"].splitlines()[0])["messages"][1]["content"] and split for split in ("train", "validation", "test")])
+        for split in ("train", "validation", "test"):
+            rows = [json.loads(line) for line in files[f"data/{split}.jsonl"].splitlines()]
+            self.assertEqual([f"marker-{split}"], [row["messages"][1]["content"] for row in rows])
         self.assertIn("UNSLOTH_SPLITS_IGNORED", {item["code"] for item in warnings})
 
     def test_alpaca_dpo_reports_rejected_loss_and_keeps_chosen(self):

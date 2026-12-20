@@ -738,6 +738,23 @@ describe('legacy alpaca / sharegpt', () => {
     expect(pref['output']).toContain('7');
   });
 
+  it('exports the preference continuation after prompt history and omits rejected', () => {
+    const example = createExample({
+      projectId: PROJECT,
+      type: 'preference',
+      messages: [
+        { role: 'user', content: 'Question' },
+        { role: 'assistant', content: 'Earlier context' },
+      ],
+      chosen: [{ role: 'assistant', content: 'Preferred' }],
+      rejected: [{ role: 'assistant', content: 'Rejected' }],
+    });
+    const bundle = buildExportBundle([example], makeOptions({ framework: 'alpaca', datasetType: 'preference' }));
+    expect(rows(bundle)).toEqual([{ instruction: 'Question', output: 'Preferred' }]);
+    expect(bundle).not.toHaveProperty('warnings');
+    expect(bundle.files.map((file) => file.path)).not.toContain('losses.json');
+  });
+
   it('maps sharegpt speakers from canonical roles', () => {
     const row = rows(bundleFor('sharegpt', 'sft'))[0]!;
     const speakers = row['conversations'].map((t: Row) => t['from']);
