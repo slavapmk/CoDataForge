@@ -9,6 +9,9 @@ import { db } from '@/lib/db';
 import { PROVIDERS } from '@/lib/providers';
 import { useProviderConfigs, useSetting } from '@/lib/hooks';
 import { useUiStore } from '@/lib/store';
+import { authApi } from '@/lib/auth';
+import { useAuthUserId } from '@/components/auth/AuthGate';
+import { applyThemePreference } from '@/lib/themePreference';
 import { Badge } from '@/components/ui/Badge';
 import { Spinner, Switch } from '@/components/ui/Controls';
 import { Input, Label } from '@/components/ui/Input';
@@ -101,6 +104,22 @@ export function SettingsPage() {
   const configs = useProviderConfigs();
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
+  const userId = useAuthUserId();
+  const [themeSaving, setThemeSaving] = useState(false);
+  const [themeSaveFailed, setThemeSaveFailed] = useState(false);
+
+  async function changeTheme(next: 'light' | 'dark') {
+    if (themeSaving || next === theme) return;
+    setThemeSaveFailed(false);
+    setThemeSaving(Boolean(userId));
+    try {
+      await applyThemePreference(next, theme, userId, setTheme, (value) => authApi.updatePreferences({ theme: value }));
+    } catch {
+      setThemeSaveFailed(true);
+    } finally {
+      setThemeSaving(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-bg">
@@ -164,9 +183,11 @@ export function SettingsPage() {
             <Switch
               id="light-theme"
               checked={theme === 'light'}
-              onCheckedChange={(checked) => setTheme(checked ? 'light' : 'dark')}
+              disabled={themeSaving}
+              onCheckedChange={(checked) => { void changeTheme(checked ? 'light' : 'dark'); }}
             />
           </div>
+          {themeSaveFailed && <p role="alert" className="text-[13px] text-danger">{t('themeSaveFailed')}</p>}
         </Section>
 
         <Section kicker="CoDataForge" title={t('about')}>

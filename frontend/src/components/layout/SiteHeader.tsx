@@ -12,6 +12,8 @@ import { preferredLocale, translate } from '@/lib/locale';
 import { authApi } from '@/lib/auth';
 import { useAuthControls } from '@/components/auth/AuthGate';
 import { AuthUserMenu } from '@/components/auth/AuthUserMenu';
+import { toast } from 'sonner';
+import { applyThemePreference } from '@/lib/themePreference';
 
 export const GITHUB_URL = 'https://github.com/natekali/dataforge';
 
@@ -50,6 +52,12 @@ export function SiteHeader() {
   const account = useAuthControls();
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
+  const changeTheme = () => {
+    const previous = theme;
+    const next = theme === 'dark' ? 'light' : 'dark';
+    void applyThemePreference(next, previous, account ? 'authenticated' : null, setTheme, (value) => authApi.updatePreferences({ theme: value }))
+      .catch(() => toast.error(translate(locale, 'themeSaveFailed')));
+  };
   const themeLabel = locale === 'ru'
     ? theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'
     : theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
@@ -79,7 +87,7 @@ export function SiteHeader() {
             size="icon"
             className="max-[420px]:min-h-11 max-[420px]:min-w-11"
             aria-label={themeLabel}
-            onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); void authApi.updatePreferences({ theme: next }).catch(() => undefined); }}
+            onClick={changeTheme}
           >
             {theme === 'dark' ? <Sun /> : <Moon />}
           </Button>

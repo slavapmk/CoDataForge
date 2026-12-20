@@ -15,9 +15,10 @@ import { useUiStore } from '@/lib/store';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { fmtNum } from '@/lib/utils';
 import type { Project } from '@/engine/types';
-import { preferredLocale } from '@/lib/locale';
+import { preferredLocale, translate } from '@/lib/locale';
 import { authApi } from '@/lib/auth';
 import { useAuthControls } from '@/components/auth/AuthGate';
+import { applyThemePreference } from '@/lib/themePreference';
 import { AuthUserMenu } from '@/components/auth/AuthUserMenu';
 
 /** True on macOS, where the palette shortcut renders as ⌘ instead of Ctrl. */
@@ -36,6 +37,12 @@ export function TopBar({ project }: { project: Project }) {
   const canRedo = useUndoStore((s) => s.redoStack.length > 0);
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
+  const changeTheme = () => {
+    const previous = theme;
+    const next = theme === 'dark' ? 'light' : 'dark';
+    void applyThemePreference(next, previous, account ? 'authenticated' : null, setTheme, (value) => authApi.updatePreferences({ theme: value }))
+      .catch(() => toast.error(translate(locale, 'themeSaveFailed')));
+  };
   const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
 
   const themeLabel = locale === 'ru'
@@ -107,7 +114,7 @@ export function TopBar({ project }: { project: Project }) {
             size="icon"
             aria-label={themeLabel}
             className="max-[420px]:min-h-11 max-[420px]:min-w-11"
-            onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); void authApi.updatePreferences({ theme: next }).catch(() => undefined); }}
+            onClick={changeTheme}
           >
             {theme === 'dark' ? <Sun /> : <Moon />}
           </Button>

@@ -32,6 +32,10 @@ import { TypeBadge } from '@/components/ui/Badge';
 import { Kbd } from '@/components/ui/Controls';
 import { useProjects } from '@/lib/hooks';
 import { useUiStore } from '@/lib/store';
+import { authApi } from '@/lib/auth';
+import { useAuthUserId } from '@/components/auth/AuthGate';
+import { applyThemePreference } from '@/lib/themePreference';
+import { preferredLocale, translate } from '@/lib/locale';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 
@@ -83,6 +87,7 @@ export function CommandPalette() {
   const setOpen = useUiStore((s) => s.setCommandPaletteOpen);
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
+  const userId = useAuthUserId();
   const projects = useProjects();
   const undoStack = useUndoStore((s) => s.undoStack);
   const redoStack = useUndoStore((s) => s.redoStack);
@@ -94,6 +99,13 @@ export function CommandPalette() {
   const lastUndo = undoStack[undoStack.length - 1]?.label;
   const lastRedo = redoStack[redoStack.length - 1]?.label;
   const otherProjects = projects?.filter((p) => p.id !== projectId) ?? [];
+
+  const toggleTheme = () => {
+    const previous = theme;
+    const next = theme === 'dark' ? 'light' : 'dark';
+    void applyThemePreference(next, previous, userId, setTheme, (value) => authApi.updatePreferences({ theme: value }))
+      .catch(() => toast.error(translate(preferredLocale(), 'themeSaveFailed')));
+  };
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
@@ -193,7 +205,7 @@ export function CommandPalette() {
               <PaletteItem
                 value="action-toggle-theme"
                 keywords={['theme', 'dark', 'light', 'toggle']}
-                onSelect={() => run(() => setTheme(theme === 'dark' ? 'light' : 'dark'))}
+                onSelect={() => run(toggleTheme)}
               >
                 {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
                 <span>Switch to {theme === 'dark' ? 'light' : 'dark'} theme</span>
