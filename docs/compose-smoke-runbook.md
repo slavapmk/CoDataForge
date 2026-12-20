@@ -4,16 +4,17 @@ This is a manual acceptance run for a disposable local instance. It checks the C
 
 ## 1. Resolve and start the base stack
 
-Use a new disposable checkout or a known-empty set of Compose volumes. Do not run `down -v` against a stack containing data you need. Create the root `.env` from `backend/.env.example`, set a unique URL-safe `POSTGRES_PASSWORD`, and set the same value in `CDF_DATABASE_URL`. For this loopback HTTP smoke set `CDF_COOKIE_SECURE=false` and retain the default `APP_PORT=8080`.
+Use a new disposable checkout. Give the source and restore stacks explicit, different Compose project names; the restore section below refuses to proceed if either target volume already exists. Do not run `down -v` against a stack containing data you need. Create the root `.env` from `backend/.env.example`, set a unique URL-safe `POSTGRES_PASSWORD`, and set the same value in `CDF_DATABASE_URL`. For this loopback HTTP smoke set `CDF_COOKIE_SECURE=false` and retain the default `APP_PORT=8080`.
 
 ```powershell
 docker compose version
-docker compose -f docker-compose.yaml config --quiet
-$cfg = docker compose -f docker-compose.yaml config
+$sourceProject = 'cdf-smoke-source-20260610-a1b2'
+docker compose -p $sourceProject -f docker-compose.yaml config --quiet
+$cfg = docker compose -p $sourceProject -f docker-compose.yaml config
 if ($LASTEXITCODE -ne 0) { throw 'Base Compose config failed' }
 if ($cfg -notmatch '127\.0\.0\.1:8080:80') { throw 'Frontend is not bound to loopback port 8080' }
-docker compose -f docker-compose.yaml up --build -d
-docker compose ps
+docker compose -p $sourceProject -f docker-compose.yaml up --build -d
+docker compose -p $sourceProject ps
 ```
 
 Confirm `db` and `api` report healthy, `migrate` exited successfully, and worker and frontend are running. Compose dependencies gate API and worker on successful migration, and frontend on API health. Check `http://127.0.0.1:8080/health` returns HTTP 200 and open `http://127.0.0.1:8080`.
@@ -23,8 +24,8 @@ Confirm `db` and `api` report healthy, `migrate` exited successfully, and worker
 The proxy profile expects an already-created private external Docker network. Resolve its config only; this does not create a network or start containers. Compose output may contain secrets, so do not paste or attach the resolved output.
 
 ```powershell
-docker compose -f docker-compose.yaml -f docker-compose.proxy.yaml config --quiet
-$proxy = docker compose -f docker-compose.yaml -f docker-compose.proxy.yaml config
+docker compose -p $sourceProject -f docker-compose.yaml -f docker-compose.proxy.yaml config --quiet
+$proxy = docker compose -p $sourceProject -f docker-compose.yaml -f docker-compose.proxy.yaml config
 if ($LASTEXITCODE -ne 0) { throw 'Proxy Compose config failed' }
 if ($proxy -match '(?m)^\s+ports:') { throw 'Proxy frontend unexpectedly publishes a host port' }
 ```
@@ -49,36 +50,67 @@ Wait for all jobs to finish. Back up PostgreSQL and the shared job volume as a m
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backup = Join-Path $env:TEMP "codataforge-smoke-backup-$stamp"
 New-Item -ItemType Directory -Path $backup | Out-Null
-docker compose stop api worker frontend
-$db = docker compose ps -q db
-docker compose exec -T db pg_dump -U codataforge -d codataforge -Fc -f /tmp/codataforge.dump
+docker compose -p $sourceProject stop api worker frontend
+$db = docker compose -p $sourceProject ps -q db
+if (-not $db) { throw 'Source database container is missing' }
+docker compose -p $sourceProject exec -T db pg_dump -U codataforge -d codataforge -Fc -f /tmp/codataforge.dump
 docker cp "${db}:/tmp/codataforge.dump" (Join-Path $backup 'database.dump')
-$jobVolume = (docker volume ls --format '{{.Name}}' | Where-Object { $_ -match '_job_data$' } | Select-Object -First 1)
-if (-not $jobVolume) { throw 'Could not identify Compose job_data volume' }
+$jobVolume = "${sourceProject}_job_data"
+$sourceVolume = (docker volume inspect $jobVolume | ConvertFrom-Json)[0]
+if (-not $sourceVolume -or $sourceVolume.Labels.'com.docker.compose.project' -ne $sourceProject -or $sourceVolume.Labels.'com.docker.compose.volume' -ne 'job_data') { throw 'Source job volume name/labels do not match this Compose project' }
+docker run --rm -v "${jobVolume}:/data:ro" alpine:3.20 find /data -maxdepth 3 -type f -printf '%u:%g %m %p\n' | Set-Content -Encoding utf8 (Join-Path $backup 'source-job-files.txt')
 docker run --rm -v "${jobVolume}:/data:ro" -v "${backup}:/backup" alpine:3.20 tar -czf /backup/job-data.tar.gz -C /data .
-docker compose start api worker frontend
+docker compose -p $sourceProject start api worker frontend
 ```
 
 Confirm the dump and archive are non-empty. Keep the backup directory private because it contains user data.
 
 After services restart, repeat the health check, verify the synthetic project and conversation remain, and download the export artifact again if it has not expired (exports expire after 24 hours). If service restart itself was intended to test recovery, use `docker compose restart api worker frontend` before the persistence checks.
 
-## 5. Restore into a clean disposable stack
+## 5. Restore into new, isolated volumes (guarded)
 
-Never restore over data you need. Stop the stack and create fresh volumes (or use a separate disposable Compose project name). Restore both halves of the backup together; paths in PostgreSQL refer to job files in `job_data`.
+Never restore over an existing volume. Keep the source stack and its volumes untouched. Use a fresh explicit restore project name that differs from `$sourceProject`, and a separate disposable copy of the repository with the same Compose files and `.env`. The target names below are derived only from that project: `<restore-project>_postgres_data` and `<restore-project>_job_data`. The commands abort if either target exists, if Docker volume labels do not match the exact project and logical volume, or if a target volume is not empty. Do not add `down -v`, `pg_restore --clean`, wildcard volume selection, or recursive deletion to this flow.
 
 ```powershell
-docker compose down
-docker compose up -d db
-$db = docker compose ps -q db
+$restoreProject = 'cdf-smoke-restore-20260610-c3d4'
+if ($restoreProject -eq $sourceProject -or $restoreProject -notmatch '^cdf-smoke-restore-[a-z0-9-]+$') { throw 'Use a distinct explicitly named restore project' }
+$restoreDbVolume = "${restoreProject}_postgres_data"
+$restoreJobVolume = "${restoreProject}_job_data"
+foreach ($name in @($restoreDbVolume, $restoreJobVolume)) {
+  docker volume inspect $name *> $null
+  if ($LASTEXITCODE -eq 0) { throw "Refusing existing target volume: $name" }
+}
+docker volume create --label "com.docker.compose.project=$restoreProject" --label 'com.docker.compose.volume=postgres_data' $restoreDbVolume
+docker volume create --label "com.docker.compose.project=$restoreProject" --label 'com.docker.compose.volume=job_data' $restoreJobVolume
+foreach ($pair in @(@($restoreDbVolume, 'postgres_data'), @($restoreJobVolume, 'job_data'))) {
+  $v = (docker volume inspect $pair[0] | ConvertFrom-Json)[0]
+  if (-not $v -or $v.Name -ne $pair[0] -or $v.Labels.'com.docker.compose.project' -ne $restoreProject -or $v.Labels.'com.docker.compose.volume' -ne $pair[1]) { throw "Target volume identity/labels mismatch: $($pair[0])" }
+}
+docker run --rm -v "${restoreDbVolume}:/data" alpine:3.20 sh -c 'test -z "$(ls -A /data)"'
+if ($LASTEXITCODE -ne 0) { throw 'New database target volume is not empty' }
+docker run --rm -v "${restoreJobVolume}:/data" alpine:3.20 sh -c 'test -z "$(ls -A /data)"'
+if ($LASTEXITCODE -ne 0) { throw 'New job target volume is not empty' }
+$db = docker compose -p $restoreProject up -d db --wait
+if ($LASTEXITCODE -ne 0) { throw 'Fresh restore database did not become healthy' }
+$db = docker compose -p $restoreProject ps -q db
+if (-not $db) { throw 'Restore database container is missing' }
 docker cp (Join-Path $backup 'database.dump') "${db}:/tmp/codataforge.dump"
-docker compose exec -T db pg_restore -U codataforge -d codataforge --clean --if-exists /tmp/codataforge.dump
-$jobVolume = (docker volume ls --format '{{.Name}}' | Where-Object { $_ -match '_job_data$' } | Select-Object -First 1)
-docker run --rm -v "${jobVolume}:/data" -v "${backup}:/backup:ro" alpine:3.20 sh -c 'find /data -mindepth 1 -delete && tar -xzf /backup/job-data.tar.gz -C /data'
-docker compose up -d
+docker compose -p $restoreProject exec -T db pg_restore --exit-on-error -U codataforge -d codataforge /tmp/codataforge.dump
+if ($LASTEXITCODE -ne 0) { throw 'Restore into fresh database failed; leave services stopped and investigate' }
+docker run --rm -v "${restoreJobVolume}:/data" -v "${backup}:/backup:ro" alpine:3.20 sh -c 'tar -tzf /backup/job-data.tar.gz >/dev/null && tar -xzf /backup/job-data.tar.gz -C /data && test -n "$(ls -A /data)"'
+if ($LASTEXITCODE -ne 0) { throw 'Job archive validation/extraction failed; leave services stopped and investigate' }
+$jobListing = docker run --rm -v "${restoreJobVolume}:/data:ro" alpine:3.20 find /data -maxdepth 3 -type f -printf '%u:%g %m %p\n'
+if ($LASTEXITCODE -ne 0 -or -not $jobListing) { throw 'Restored job files are missing or unreadable' }
+docker compose -p $restoreProject run --rm --no-deps api sh -c 'test -r /data/jobs'
+if ($LASTEXITCODE -ne 0) { throw 'API container cannot read restored job directory; leave services stopped' }
+docker compose -p $restoreProject up -d
+if ($LASTEXITCODE -ne 0) { throw 'Restore stack failed to start' }
+docker compose -p $restoreProject ps
 ```
 
-Verify migration, API health, worker/frontend status, account login, project/conversation presence, and the exported artifact. This confirms the tested backup pair can be restored in this disposable environment; it does not establish a production backup cadence, retention policy, or RPO/RTO.
+The `run --rm` permission check only checks directory readability; compare owner/mode output in `$jobListing` with `source-job-files.txt` before allowing services to start. If files are not readable/writable by the application container identity, stop here and resolve ownership in a disposable target using a reviewed, explicit UID/GID mapping. Do not recursively chown/delete until identity is confirmed. Once ownership and modes are verified, start services and check migration completion, API health, worker/frontend status, account login, project/conversation presence, and artifact access. The restore target uses its own explicitly named volumes; it never mounts or modifies the source volumes. This only verifies the backup pair in a disposable environment, not a production backup cadence, retention policy, or RPO/RTO.
+
+Static review evidence: the target volume names are constructed from `$restoreProject`, and both Compose ownership labels are checked before use. Existing target names cause an immediate exception, then both newly allocated volumes are required to be empty. Database restore uses `--exit-on-error` without cleanup flags; job files are extracted only after archive listing succeeds into the verified empty target. Services are started only after restore, file presence and readable-directory checks pass.
 
 ## Record results
 
