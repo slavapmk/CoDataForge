@@ -213,6 +213,43 @@ describe('ServerConversationPanel snapshot races', () => {
     expect(localStorage.getItem('codataforge.draft:u:p:c1')).toBeNull();
   });
 
+  it('does not resurrect an older recovered draft after the matching edit is saved and the panel reopens', async () => {
+    const older = JSON.stringify({ data: snapshot(1, 'older draft').data, status: 'draft', version: 1 });
+    localStorage.setItem('codataforge.draft:u:p:c1', older);
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    vi.spyOn(conversationsApi, 'save').mockResolvedValue(snapshot(2, 'applied edit') as never);
+    await mount();
+    await edit('applied edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount();
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toBeNull();
+    expect(host.textContent).not.toContain('A saved local draft is available');
+  });
+
+  it('keeps a newer local edit when an older in-flight snapshot is confirmed', async () => {
+    const firstSave = deferred<ReturnType<typeof snapshot>>();
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockReturnValueOnce(firstSave.promise as never).mockResolvedValueOnce(snapshot(3, 'newer edit') as never);
+    await mount();
+    await edit('first edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    await edit('newer edit');
+    await act(async () => firstSave.resolve(snapshot(2, 'first edit')));
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toContain('newer edit');
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).not.toBeNull();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1][2]).toMatchObject({ expected_version: 2, data: snapshot(2, 'newer edit').data });
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toBeNull();
+  });
+
   it('keeps a same-dialog draft visible but unrestorable when its server version changed', async () => {
     localStorage.setItem('codataforge.draft:u:p:c1', JSON.stringify({ data: snapshot(1, 'unsaved local edit').data, status: 'draft', version: 1 }));
     vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(2));

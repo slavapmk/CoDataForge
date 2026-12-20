@@ -200,7 +200,12 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
         if (!alive.current) return;
         latest.current.version = saved.version; latest.current.token = saved.lease_token ?? token; ownedToken.current = saved.lease_token ?? token;
         setVersion(saved.version); setLeaseToken(saved.lease_token ?? token); setSaveState('saved'); setError(null); lastSaveSucceeded.current = true; baseline.current = { data: structuredClone(snapshot.data), status: snapshot.status }; checkpointFingerprint.current = fingerprint(snapshot);
-        if (fingerprint({ data: latest.current.data, status: latest.current.status }) === fingerprint(snapshot)) { if (userId) localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`); setRecoveryDraft(null); }
+        if (fingerprint({ data: latest.current.data, status: latest.current.status }) === fingerprint(snapshot)) {
+          if (userId) localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
+          setRecoveryDraft(null);
+          ownsRecoveryDraft.current = false;
+          preexistingRecoveryDraft.current = null;
+        }
         onSaved(saved);
       } catch (reason) {
         if (!alive.current) return;
@@ -229,7 +234,10 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
         setVersion(saved.version); setLeaseToken(saved.lease_token ?? snapshot.token); setSaveState('saved'); setError(null); lastSaveSucceeded.current = true;
         baseline.current = checkpointValue; checkpointFingerprint.current = checkpointMark;
         if (fingerprint({ data: latest.current.data, status: latest.current.status }) === checkpointMark) {
-          localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`); setRecoveryDraft(null);
+          localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
+          setRecoveryDraft(null);
+          ownsRecoveryDraft.current = false;
+          preexistingRecoveryDraft.current = null;
         }
         onSaved(saved);
       } catch (reason) {
