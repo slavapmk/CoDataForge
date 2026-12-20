@@ -31,10 +31,15 @@ class PostgreSQLWorkerAcceptance(unittest.TestCase):
         Base.metadata.create_all(engine)
         blocker = engine.connect()
         processes = []
+        logs = []
+        expected_exits = set()
 
         def wait_for(predicate, label):
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
+                for name, process in processes:
+                    if process.poll() is not None and process not in expected_exits:
+                        self.fail(f"{name} exited unexpectedly with code {process.returncode} while waiting for {label}")
                 if predicate():
                     return
                 time.sleep(0.1)
@@ -46,9 +51,32 @@ class PostgreSQLWorkerAcceptance(unittest.TestCase):
 
         def start(name, directory):
             env = {**os.environ, "CDF_DATABASE_URL": URL, "CDF_JOB_DIR": directory, "PGAPPNAME": name}
-            process = subprocess.Popen([sys.executable, "-m", "app.worker"], env=env,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            processes.append(process)
+            # Instrument only the contender. Signal after PostgreSQL actually
+            # returned false, before the worker commits or retries.
+            script = """
+import os
+from pathlib import Path
+from sqlalchemy.engine import Connection
+from app import worker
+original_scalar = Connection.scalar
+def observed_scalar(self, statement, *args, **kwargs):
+    result = original_scalar(self, statement, *args, **kwargs)
+    if 'pg_try_advisory_lock' in str(statement) and result is False:
+        Path(os.environ['CDF_TEST_LOCK_ATTEMPT']).write_text('not acquired', encoding='utf-8')
+    return result
+Connection.scalar = observed_scalar
+worker.run_forever()
+"""
+            if name == "ownership-b":
+                env["CDF_TEST_LOCK_ATTEMPT"] = str(Path(directory) / "contender-attempt")
+                command = [sys.executable, "-c", script]
+            else:
+                command = [sys.executable, "-m", "app.worker"]
+            stdout = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+            stderr = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+            logs.append((name, stdout, stderr))
+            process = subprocess.Popen(command, env=env, stdout=stdout, stderr=stderr)
+            processes.append((name, process))
             return process
 
         try:
@@ -59,9 +87,11 @@ class PostgreSQLWorkerAcceptance(unittest.TestCase):
                 upload.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
                 with Session(engine) as db:
                     db.add(User(id="u", login="synthetic", password_hash="unused"))
+                    db.flush()
                     db.add(Project(id="p", name="Synthetic", owner_id="u"))
                     db.add(UserSession(id="s", public_id="public", user_id="u", csrf_hash=digest("csrf"),
                                        expires_at=datetime.now(timezone.utc) + timedelta(days=1)))
+                    db.flush()
                     db.add(BackgroundJob(id="import", project_id="p", user_id="u", session_id="s",
                                          kind="import", state="queued", idempotency_key="import-key",
                                          options={"upload_path": str(upload)}))
@@ -82,12 +112,13 @@ class PostgreSQLWorkerAcceptance(unittest.TestCase):
                          query("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted AND objid=123456789") == 1,
                          "first receipt and blocked second insert")
                 second = start("ownership-b", directory)
-                wait_for(lambda: query("SELECT count(*) FROM pg_stat_activity WHERE application_name='ownership-b' AND query LIKE '%pg_try_advisory_lock%'") == 1,
-                         "second worker lock attempt")
+                wait_for(lambda: (Path(directory) / "contender-attempt").exists(),
+                         "second worker lock attempt returning false")
                 self.assertEqual(query("SELECT state FROM background_jobs WHERE id='import'"), "running")
                 self.assertEqual(query("SELECT count(*) FROM job_import_records"), 1)
                 self.assertIsNone(first.poll())
                 self.assertIsNone(second.poll())
+                expected_exits.add(first)
                 first.kill()
                 first.wait(timeout=10)
                 wait_for(lambda: query("SELECT count(*) FROM pg_stat_activity WHERE application_name='ownership-a'") == 0,
@@ -120,6 +151,7 @@ class PostgreSQLWorkerAcceptance(unittest.TestCase):
                 wait_for(lambda: query("SELECT count(*) FROM job_import_records") == 3 and
                          query("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted AND objid=123456789") == 1,
                          "second import blocked after its first receipt")
+                expected_exits.add(second)
                 with engine.begin() as conn:
                     conn.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='ownership-b'"))
                 wait_for(lambda: second.poll() is not None, "worker to stop after losing its session")
@@ -144,11 +176,24 @@ class PostgreSQLWorkerAcceptance(unittest.TestCase):
                     artifact = Path(db.get(BackgroundJob, "export").artifact_path)
                     exported = [json.loads(line) for line in artifact.read_text(encoding="utf-8").splitlines()]
                     self.assertEqual([row["messages"][0]["content"] for row in exported], ["first", "second"])
-        finally:
-            for process in processes:
+        except BaseException:
+            for _, process in processes:
                 if process.poll() is None:
                     process.kill()
                     process.wait(timeout=10)
+            for name, stdout, stderr in logs:
+                for stream_name, stream in (("stdout", stdout), ("stderr", stderr)):
+                    stream.seek(0)
+                    print(f"\n--- {name} {stream_name} ---\n{stream.read()}", file=sys.stderr)
+            raise
+        finally:
+            for _, process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=10)
+            for _, stdout, stderr in logs:
+                stdout.close()
+                stderr.close()
             blocker.invalidate()
             blocker.close()
             engine.dispose()
