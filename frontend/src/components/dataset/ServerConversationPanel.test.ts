@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversationsApi } from '@/lib/api';
+import { ApiError, conversationsApi } from '@/lib/api';
 import { ServerConversationPanel } from './ServerConversationPanel';
 
 function deferred<T>() {
@@ -264,7 +264,7 @@ describe('ServerConversationPanel snapshot races', () => {
   });
 
   it('retries a busy edit lock through the normal acquire and snapshot flow, keeping failures retryable', async () => {
-    const busy = Object.assign(new Error('busy'), { status: 423 });
+    const busy = new ApiError(423, { error: { code: 'LEASE_BUSY', message: 'Conversation is being edited' } }, 'Request failed');
     localStorage.setItem('codataforge.draft:u:p:c1', JSON.stringify({ data: snapshot(1, 'local edit').data, status: 'draft', version: 1 }));
     const acquire = vi.spyOn(conversationsApi, 'acquireLease').mockRejectedValueOnce(busy).mockRejectedValueOnce(busy).mockResolvedValueOnce(lease(1));
     vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
@@ -274,7 +274,7 @@ describe('ServerConversationPanel snapshot races', () => {
     expect(retry().disabled).toBe(false);
     await act(async () => retry().click());
     expect(retry()).toBeDefined();
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('busy');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('being edited by someone else');
     await act(async () => retry().click());
     expect(acquire).toHaveBeenCalledTimes(3);
     expect(message().disabled).toBe(false);
