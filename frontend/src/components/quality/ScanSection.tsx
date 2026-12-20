@@ -24,6 +24,8 @@ import type {
 import { Badge, HeatBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Progress, Spinner } from '@/components/ui/Controls';
+import { preferredLocale } from '@/lib/locale';
+import { scanBucketLabels, scanText } from './scanLocale';
 
 const NO_FILTERS: ExampleFilters = {};
 const ALL_PAGE = { offset: 0, limit: 100_000 };
@@ -31,11 +33,11 @@ const WRITE_CHUNK = 1000;
 
 /** Heat-tinted score buckets, cold steel to molten (matches Analytics). */
 const SCORE_BUCKETS = [
-  { key: 'poor', label: 'Poor', bar: 'bg-heat-cold' },
-  { key: 'fair', label: 'Fair', bar: 'bg-heat-cool' },
-  { key: 'good', label: 'Good', bar: 'bg-heat-warm' },
-  { key: 'strong', label: 'Strong', bar: 'bg-heat-hot' },
-  { key: 'excellent', label: 'Excellent', bar: 'bg-heat-molten' },
+  { key: 'poor', bar: 'bg-heat-cold' },
+  { key: 'fair', bar: 'bg-heat-cool' },
+  { key: 'good', bar: 'bg-heat-warm' },
+  { key: 'strong', bar: 'bg-heat-hot' },
+  { key: 'excellent', bar: 'bg-heat-molten' },
 ] as const;
 
 function bucketIndex(score: number): number {
@@ -101,6 +103,9 @@ export function ScanSection({
   project: Project;
   style?: CSSProperties;
 }) {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof scanText>[1], values?: Record<string, string | number>) => scanText(locale, key, values);
+  const bucketLabels = scanBucketLabels(locale);
   const data = useFilteredExamples(projectId, NO_FILTERS, ALL_PAGE);
   const [phase, setPhase] = useState<ScanPhase>('idle');
   const [progress, setProgress] = useState(0);
@@ -162,10 +167,10 @@ export function ScanSection({
     try {
       const examples = await db.examples.where('projectId').equals(projectId).toArray();
       if (examples.length === 0) {
-        toast.error('No examples to scan.', { id: toastId });
+        toast.error(t('noExamples'), { id: toastId });
         return;
       }
-      toast.loading(`Analyzing ${fmtNum(examples.length)} examples…`, { id: toastId });
+      toast.loading(t('analyzingExamples', { count: fmtNum(examples.length) }), { id: toastId });
       const result = await analyzeExamples(examples, model);
 
       setPhase('saving');
@@ -187,9 +192,9 @@ export function ScanSection({
         setProgress(Math.min(1, (i + slice.length) / examples.length));
       }
       setSummary(result.summary);
-      toast.success(`Scored ${fmtNum(examples.length)} examples`, { id: toastId });
+      toast.success(t('scoredExamples', { count: fmtNum(examples.length) }), { id: toastId });
     } catch (err) {
-      toast.error(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, {
+      toast.error(t('scanFailed', { error: err instanceof Error ? err.message : String(err) }), {
         id: toastId,
       });
     } finally {
@@ -200,20 +205,20 @@ export function ScanSection({
   const busy = phase !== 'idle';
 
   return (
-    <section className="panel animate-rise" style={style}>
-      <div className="panel-header">
+    <section className="panel animate-rise min-w-0" style={style}>
+      <div className="panel-header flex-wrap">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <h2 className="tech-label">Quality scan</h2>
+          <h2 className="tech-label">{t('title')}</h2>
           <span className="truncate text-xs text-ink-faint">
             {model ? (
               <>
-                Validating against {model.name}, seq len{' '}
+                {t('validating')} {model.name}, {t('sequenceLength')}{' '}
                 <span className="font-mono tabular-nums">
                   {fmtNum(model.recommendedSeqLen)}
                 </span>
               </>
             ) : (
-              'No target model set. Context checks skipped.'
+              t('noModel')
             )}
           </span>
         </div>
@@ -223,7 +228,7 @@ export function ScanSection({
           ) : (
             <Play />
           )}
-          {phase === 'analyzing' ? 'Analyzing' : phase === 'saving' ? 'Saving' : 'Run scan'}
+          {phase === 'analyzing' ? t('analyzing') : phase === 'saving' ? t('saving') : t('run')}
         </Button>
       </div>
 
@@ -238,13 +243,13 @@ export function ScanSection({
 
       {stats.scored === 0 ? (
         <p className="px-3 py-6 text-center text-[13px] text-ink-faint">
-          No scores yet. Run a scan to grade every example.
+          {t('noScores')}
         </p>
       ) : (
         <>
           <div className="flex flex-col gap-4 p-3 sm:flex-row">
             <div className="flex shrink-0 flex-col gap-1.5 sm:w-44">
-              <span className="tech-label">Avg score</span>
+              <span className="tech-label">{t('average')}</span>
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-[28px] font-medium leading-none tabular-nums text-ink">
                   {stats.avg == null ? '—' : stats.avg.toFixed(1)}
@@ -252,17 +257,17 @@ export function ScanSection({
                 <HeatBadge score={stats.avg} />
               </div>
               <span className="font-mono text-xs tabular-nums text-ink-faint">
-                {fmtNum(stats.scored)} of {fmtNum(stats.total)} scored
+                {t('scored', { scored: fmtNum(stats.scored), total: fmtNum(stats.total) })}
               </span>
             </div>
 
             <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <span className="tech-label">Distribution</span>
+              <span className="tech-label">{t('distribution')}</span>
               <div
                 className="flex h-2 w-full overflow-hidden rounded-full bg-surface-3"
                 role="img"
-                aria-label={`Score distribution: ${SCORE_BUCKETS.map(
-                  (b, i) => `${stats.buckets[i]} ${b.label.toLowerCase()}`,
+                aria-label={`${t('distribution')}: ${SCORE_BUCKETS.map(
+                  (_, i) => `${stats.buckets[i]} ${bucketLabels[i].toLowerCase()}`,
                 ).join(', ')}`}
               >
                 {SCORE_BUCKETS.map(
@@ -280,7 +285,7 @@ export function ScanSection({
                 {SCORE_BUCKETS.map((b, i) => (
                   <span key={b.key} className="flex items-center gap-1.5">
                     <span className={cn('size-2 rounded-[2px]', b.bar)} aria-hidden="true" />
-                    <span className="text-xs text-ink-dim">{b.label}</span>
+                    <span className="text-xs text-ink-dim">{bucketLabels[i]}</span>
                     <span className="font-mono text-xs tabular-nums text-ink-faint">
                       {fmtNum(stats.buckets[i])}
                     </span>
@@ -293,16 +298,16 @@ export function ScanSection({
           {issueRows.length === 0 ? (
             <p className="flex items-center gap-1.5 border-t border-hairline px-3 py-2.5 text-[13px] text-ok">
               <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-              No issues found.
+              {t('noIssues')}
             </p>
           ) : (
             <table className="w-full border-t border-hairline text-left">
               <thead>
                 <tr className="border-b border-hairline">
-                  <th className="tech-label px-3 py-1.5 font-medium">Issue type</th>
-                  <th className="tech-label py-1.5 font-medium">Severity</th>
-                  <th className="tech-label py-1.5 text-right font-medium">Count</th>
-                  <th className="px-3 py-1.5" aria-label="Actions" />
+                  <th className="tech-label px-3 py-1.5 font-medium">{t('issueType')}</th>
+                  <th className="tech-label py-1.5 font-medium">{t('severity')}</th>
+                  <th className="tech-label py-1.5 text-right font-medium">{t('count')}</th>
+                  <th className="px-3 py-1.5" aria-label={t('actions')} />
                 </tr>
               </thead>
               <tbody>
@@ -320,7 +325,7 @@ export function ScanSection({
                         to="../data?issues=1"
                         className="font-mono text-xs text-accent hover:underline"
                       >
-                        View
+                        {t('view')}
                       </Link>
                     </td>
                   </tr>
