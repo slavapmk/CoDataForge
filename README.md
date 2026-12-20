@@ -29,9 +29,13 @@ PostgreSQL data is in the `postgres_data` volume. Accepted upload files, job rep
 
 Completed export files expire after 24 hours. Staged uploads that were never accepted expire after one day. Configure upload limits with `CDF_MAX_UPLOAD_BYTES`.
 
+## PostgreSQL worker acceptance
+
+To run the worker crash and recovery acceptance test against a new, empty, disposable PostgreSQL database, follow [Worker ownership acceptance](docs/worker-ownership-acceptance.md). The test uses synthetic data and a test-only connection setting to observe a killed worker session. Its timing is not a production recovery SLA.
+
 ## API and jobs
 
-OpenAPI is served at `/api/v1/openapi.json`; interactive API docs are at `/api/v1/docs`. The API can run independently with `uvicorn app.main:app --host 127.0.0.1 --port 8000` from `backend/` after installing `requirements.txt` and running `alembic upgrade head`. Run a worker separately with `python -m app.worker`. Workers require a direct PostgreSQL connection or a session-pooling proxy. Only one worker consumes jobs at a time; other replicas wait for its database session lock and recover interrupted jobs after that session ends. Before the first deployment of this worker version, stop all older workers, because they do not honor the lock. The shared job volume must be accessible to the API and every worker replica.
+OpenAPI is served at `/api/v1/openapi.json`; interactive API docs are at `/api/v1/docs`. The API can run independently with `uvicorn app.main:app --host 127.0.0.1 --port 8000` from `backend/` after installing `requirements.txt` and running `alembic upgrade head`. Run a worker separately with `python -m app.worker`. Workers require a direct PostgreSQL connection or a session-pooling proxy. Only one worker consumes jobs at a time; other replicas wait for its database session lock and recover interrupted jobs only after PostgreSQL releases the old session and its lock. Session release after a process or network failure can be delayed. Before the first deployment of this worker version, stop all older workers, because they do not honor the lock. The shared job volume must be accessible to the API and every worker replica.
 
 Import currently accepts JSONL records whose objects contain a `messages` array. Valid rows are imported independently. Error details are stored by row number, paged in the API, and streamed in the full report download. Export requests validate against the DataForge framework/type matrix and use an immutable accepted snapshot. Framework exports are ZIP bundles with transformed data, metadata, format configs or scripts where DataForge supplies them, and a structured loss report. Check the referenced trainer version and selected model template before training.
 

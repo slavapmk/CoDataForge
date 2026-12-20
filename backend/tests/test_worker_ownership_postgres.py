@@ -22,6 +22,18 @@ from app.models import BackgroundJob, Conversation, JobImportRecord, JobSnapshot
 URL = os.environ.get("CDF_TEST_POSTGRES_URL")
 
 
+def worker_pgoptions(existing):
+    # Preserve inherited libpq options, but give this test's setting priority.
+    return f"{existing} -c client_connection_check_interval=100ms".strip()
+
+
+class WorkerConnectionOptionsTest(unittest.TestCase):
+    def test_preserves_inherited_options(self):
+        self.assertEqual(worker_pgoptions("-c statement_timeout=60s"),
+                         "-c statement_timeout=60s -c client_connection_check_interval=100ms")
+        self.assertEqual(worker_pgoptions(""), "-c client_connection_check_interval=100ms")
+
+
 @unittest.skipUnless(URL, "CDF_TEST_POSTGRES_URL must name a new disposable PostgreSQL database")
 class PostgreSQLWorkerAcceptance(unittest.TestCase):
     def test_competing_workers_crash_recovery_and_artifact(self):
@@ -50,28 +62,35 @@ class PostgreSQLWorkerAcceptance(unittest.TestCase):
                 return conn.execute(text(sql)).scalar()
 
         def start(name, directory):
-            env = {**os.environ, "CDF_DATABASE_URL": URL, "CDF_JOB_DIR": directory, "PGAPPNAME": name}
-            # Instrument only the contender. Signal after PostgreSQL actually
-            # returned false, before the worker commits or retries.
+            env = {**os.environ, "CDF_DATABASE_URL": URL, "CDF_JOB_DIR": directory, "PGAPPNAME": name,
+                   "PGOPTIONS": worker_pgoptions(os.environ.get("PGOPTIONS", ""))}
+            # Verify the effective setting on the worker's connection. A URL
+            # options parameter can override PGOPTIONS. Instrument only the
+            # contender's failed lock attempt, before it commits or retries.
             script = """
 import os
 from pathlib import Path
+from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from app import worker
+with worker.engine.connect() as connection:
+    interval = connection.scalar(text("SELECT setting::integer FROM pg_settings WHERE name = 'client_connection_check_interval'"))
+    if interval != 100:
+        raise RuntimeError("Expected client_connection_check_interval=100ms on the worker connection; "
+                           "check whether the database URL's options parameter overrides PGOPTIONS")
 original_scalar = Connection.scalar
 def observed_scalar(self, statement, *args, **kwargs):
     result = original_scalar(self, statement, *args, **kwargs)
     if 'pg_try_advisory_lock' in str(statement) and result is False:
         Path(os.environ['CDF_TEST_LOCK_ATTEMPT']).write_text('not acquired', encoding='utf-8')
     return result
-Connection.scalar = observed_scalar
+if os.environ['PGAPPNAME'] == 'ownership-b':
+    Connection.scalar = observed_scalar
 worker.run_forever()
 """
             if name == "ownership-b":
                 env["CDF_TEST_LOCK_ATTEMPT"] = str(Path(directory) / "contender-attempt")
-                command = [sys.executable, "-c", script]
-            else:
-                command = [sys.executable, "-m", "app.worker"]
+            command = [sys.executable, "-c", script]
             stdout = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
             stderr = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
             logs.append((name, stdout, stderr))
