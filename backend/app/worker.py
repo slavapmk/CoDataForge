@@ -153,7 +153,8 @@ def process_import(job_id: str, project_id: str, user_id: str, session_id: str, 
     with SessionLocal() as db:
         error_count = db.query(JobReportError).filter(JobReportError.job_id == job_id).count()
     imported = 0
-    total = max(1, sum(1 for _ in path.open("rb")))
+    with path.open("rb") as source:
+        total = max(1, sum(1 for _ in source))
     with path.open("r", encoding="utf-8-sig") as source:
         for line_no, line in enumerate(source, 1):
             with SessionLocal() as db:
@@ -273,8 +274,19 @@ def cleanup_expired() -> None:
         for upload in uploads:
             Path(upload.path).unlink(missing_ok=True)
             db.delete(upload)
+        active_imports = db.scalars(select(BackgroundJob).where(
+            BackgroundJob.kind == "import",
+            BackgroundJob.state.in_(("queued", "running")),
+        )).all()
+        active_upload_ids = {
+            (job.options or {}).get("upload_id")
+            for job in active_imports
+            if (job.options or {}).get("upload_id")
+        }
         accepted = db.scalars(select(JobUpload).where(JobUpload.created_at < now - timedelta(days=1), JobUpload.state == "accepted")).all()
         for upload in accepted:
+            if upload.id in active_upload_ids:
+                continue
             Path(upload.path).unlink(missing_ok=True)
             db.delete(upload)
         db.commit()

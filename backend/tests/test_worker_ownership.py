@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app import main, worker
 from app.db import Base
-from app.models import BackgroundJob, Project, ProjectShare
+from app.models import BackgroundJob, JobUpload, Project, ProjectShare
 
 
 class StopWorker(Exception):
@@ -106,3 +106,37 @@ class ArtifactCommitTests(unittest.TestCase):
             artifacts = list(Path(directory).glob("*.jsonl"))
             self.assertEqual(len(artifacts), 1)
             self.assertEqual(artifacts[0].read_text(encoding="utf-8"), "synthetic")
+
+
+class UploadCleanupTests(unittest.TestCase):
+    def test_ttl_cleanup_preserves_upload_for_active_import(self):
+        with tempfile.TemporaryDirectory() as directory:
+            engine = create_engine(f"sqlite:///{Path(directory) / 'cleanup.db'}")
+            Base.metadata.create_all(engine)
+            old = datetime.now(timezone.utc) - timedelta(days=2)
+            active_path = Path(directory) / "active.jsonl"
+            finished_path = Path(directory) / "finished.jsonl"
+            staged_path = Path(directory) / "staged.jsonl"
+            for path in (active_path, finished_path, staged_path):
+                path.write_text("synthetic", encoding="utf-8")
+            with Session(engine) as db:
+                db.add_all([
+                    JobUpload(id="active-upload", project_id="p", user_id="u", session_id="s", path=str(active_path), filename="active.jsonl", size_bytes=8, state="accepted", created_at=old),
+                    JobUpload(id="finished-upload", project_id="p", user_id="u", session_id="s", path=str(finished_path), filename="finished.jsonl", size_bytes=8, state="accepted", created_at=old),
+                    JobUpload(id="staged-upload", project_id="p", user_id="u", session_id="s", path=str(staged_path), filename="staged.jsonl", size_bytes=8, state="staged", created_at=old),
+                    BackgroundJob(id="active-job", project_id="p", user_id="u", session_id="s", kind="import", state="running", idempotency_key="active", options={"upload_id": "active-upload"}),
+                    BackgroundJob(id="finished-job", project_id="p", user_id="u", session_id="s", kind="import", state="succeeded", idempotency_key="finished", options={"upload_id": "finished-upload"}),
+                ])
+                db.commit()
+
+            with patch.object(worker, "SessionLocal", lambda: Session(engine)):
+                worker.cleanup_expired()
+
+            self.assertTrue(active_path.exists())
+            self.assertFalse(finished_path.exists())
+            self.assertFalse(staged_path.exists())
+            with Session(engine) as db:
+                self.assertIsNotNone(db.get(JobUpload, "active-upload"))
+                self.assertIsNone(db.get(JobUpload, "finished-upload"))
+                self.assertIsNone(db.get(JobUpload, "staged-upload"))
+            engine.dispose()
