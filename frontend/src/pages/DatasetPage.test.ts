@@ -4,7 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { HashRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/components/auth/AuthGate', () => ({ useAuthControls: () => null, useAuthUserId: () => null }));
+const authStub = vi.hoisted(() => ({ controls: null as null | { locale: 'en' | 'ru' } }));
+vi.mock('@/components/auth/AuthGate', () => ({ useAuthControls: () => authStub.controls, useAuthUserId: () => null }));
 vi.mock('@/lib/api', () => ({
   apiErrorText: () => 'Request failed',
   conversationsApi: { list: vi.fn().mockResolvedValue({ items: [], cursor: null }), create: vi.fn().mockResolvedValue({ id: 'created', status: 'draft', version: 1, data: {}, lease_token: 'lease' }), get: vi.fn().mockResolvedValue({ id: 'created', status: 'draft', version: 1, data: { type: 'dpo', messages: [], chosen: [], rejected: [] }, lease_token: 'lease' }) },
@@ -13,6 +14,7 @@ vi.mock('@/lib/api', () => ({
 
 import { DatasetPage } from './DatasetPage';
 import { conversationsApi, projectsApi } from '@/lib/api';
+import { setPreferredLocale, translate } from '@/lib/locale';
 
 describe('DatasetPage router compatibility', () => {
   let root: Root | undefined;
@@ -36,6 +38,36 @@ describe('DatasetPage router compatibility', () => {
       createElement(Routes, null, createElement(Route, { path: '/p/:projectId/data', element: createElement(DatasetPage) })),
     )));
     expect(host.textContent).toContain('No conversations yet');
+  });
+
+  it('keeps hook order stable as auth controls appear and disappear in the same mount', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }) });
+    window.location.hash = '#/p/project/data';
+    host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
+    const tree = () => createElement(HashRouter, null,
+      createElement(Routes, null, createElement(Route, { path: '/p/:projectId/data', element: createElement(DatasetPage) })),
+    );
+
+    setPreferredLocale('en');
+    authStub.controls = null;
+    await act(async () => root?.render(tree()));
+    await act(async () => { await Promise.resolve(); });
+    const searchInput = host.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(searchInput, 'unsaved query');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    authStub.controls = { locale: 'ru' };
+    await act(async () => root?.render(tree()));
+    expect(searchInput.placeholder).toBe(translate('ru', 'searchConversations'));
+    expect(host.querySelector('input')).toBe(searchInput);
+    expect(searchInput.value).toBe('unsaved query');
+    authStub.controls = null;
+    await act(async () => root?.render(tree()));
+    expect(searchInput.placeholder).toBe(translate('en', 'searchConversations'));
+    expect(host.querySelector('input')).toBe(searchInput);
+    expect(searchInput.value).toBe('unsaved query');
   });
 
   it('creates the project dataset type through the HashRouter page flow', async () => {
