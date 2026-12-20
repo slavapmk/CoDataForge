@@ -11,7 +11,8 @@ import { CleanSection } from '@/components/quality/CleanSection';
 import { DedupSection } from '@/components/quality/DedupSection';
 import { DecontaminateSection } from '@/components/quality/DecontaminateSection';
 import { preferredLocale, translate } from '@/lib/locale';
-import { apiErrorText, conversationsApi, type ServerConversation } from '@/lib/api';
+import { apiErrorText, conversationsApi, projectsApi, type ProjectAnalytics, type ServerConversation } from '@/lib/api';
+import { scanServerDuplicates, type ServerDuplicate } from '@/lib/serverQuality';
 import { useServerProjectExamples } from '@/lib/serverProjectExamples';
 
 export function QualityPage() {
@@ -19,7 +20,16 @@ export function QualityPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const server = useServerProjectExamples(projectId);
   const [selected, setSelected] = useState<{ projectId: string; id: string; state: 'loading' | 'ready' | 'error'; conversation?: ServerConversation } | null>(null);
-  useEffect(() => { setSelected(null); }, [projectId]);
+  const [analytics, setAnalytics] = useState<ProjectAnalytics | null>(null);
+  const [analyticsError, setAnalyticsError] = useState(false);
+  const [scan, setScan] = useState<{ state: 'idle' | 'running' | 'done' | 'error'; loaded: number; total: number; groups: ServerDuplicate[] }>({ state: 'idle', loaded: 0, total: 0, groups: [] });
+  useEffect(() => { setSelected(null); setAnalytics(null); setAnalyticsError(false); setScan({ state: 'idle', loaded: 0, total: 0, groups: [] }); }, [projectId]);
+  useEffect(() => {
+    if (server.status !== 'ready' || !projectId) return;
+    let active = true;
+    void projectsApi.analytics(projectId).then((value) => { if (active) { setAnalytics(value); setAnalyticsError(false); } }).catch(() => { if (active) setAnalyticsError(true); });
+    return () => { active = false; };
+  }, [projectId, server.status]);
   const localMode = server.status === 'not-found';
   const project = useProject(projectId, localMode);
   const counts = useProjectCounts(localMode);
@@ -42,12 +52,36 @@ export function QualityPage() {
   }
   if (server.status === 'loading' || server.status === 'checking' || (localMode && (!project || total === undefined))) return <div className="flex h-full items-center justify-center"><Spinner className="size-5" /></div>;
   if (server.status === 'error') return <div role="alert" className="m-6 rounded border border-danger/40 bg-danger/10 p-4 text-sm text-danger">{apiErrorText(server.error, locale)}</div>;
+  async function runServerScan() {
+    if (!projectId || scan.state === 'running') return;
+    setScan({ state: 'running', loaded: 0, total: 0, groups: [] });
+    try {
+      const groups = await scanServerDuplicates(projectId, (progress) => setScan((current) => ({ ...current, ...progress })));
+      setScan((current) => ({ ...current, state: 'done', groups }));
+    } catch {
+      setScan((current) => ({ ...current, state: 'error' }));
+    }
+  }
   if (server.status === 'ready') return <div className="h-full overflow-y-auto"><div className="mx-auto flex max-w-4xl flex-col gap-4 p-6">
     <header><h1 className="text-lg font-semibold text-ink">{translate(locale, 'pageQuality')}</h1><p className="mt-0.5 text-[13px] text-ink-dim">{translate(locale, 'qualityIntro')}</p></header>
-    {server.rows.length === 0 ? <EmptyState icon={ShieldCheck} title={translate(locale, 'nothingToCheck')} description={translate(locale, 'qualityEmptyHelp')} className="w-full" /> : <>
-      <p role="status" className="rounded border border-hairline bg-surface-2 p-3 text-sm text-ink-dim">{locale === 'ru' ? `Страница: ${server.rows.length} диалогов. Тело загружается только для выбранного диалога. Серверный режим доступен только для чтения.` : `Showing ${server.rows.length} conversations from this server page. Bodies load only for the selected conversation. Server mode is read-only.`}</p>
-      <div className="space-y-3">{server.rows.map((row) => <article key={row.id} className="rounded border border-hairline bg-surface-2 p-3"><button type="button" className="min-h-11 text-left text-sm font-medium text-ink underline-offset-2 hover:underline" onClick={() => void openConversation(row.id)}>{row.preview || row.id}</button><p className="text-xs text-ink-faint">{row.type || 'sft'} · {row.status}</p>{selected?.projectId === projectId && selected.id === row.id && (selected.state === 'loading' ? <p role="status" className="mt-2 text-xs">{locale === 'ru' ? 'Загрузка диалога…' : 'Loading conversation…'}</p> : selected.state === 'error' ? <p role="alert" className="mt-2 text-xs text-danger">{locale === 'ru' ? 'Не удалось загрузить диалог.' : 'Could not load conversation.'}</p> : <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap text-xs text-ink-dim">{JSON.stringify(selected.conversation?.data, null, 2)}</pre>)}</article>)}</div>
-      {server.nextCursor && <button type="button" className="min-h-11 rounded border border-hairline px-4 text-sm" onClick={server.loadMore} disabled={server.loadingMore}>{server.loadingMore ? (locale === 'ru' ? 'Загрузка…' : 'Loading…') : (locale === 'ru' ? 'Загрузить следующую страницу' : 'Load next page')}</button>}
+    <section className="panel p-3" aria-label={locale === 'ru' ? 'Сводка качества набора' : 'Dataset quality summary'}>
+      <h2 className="tech-label mb-2">{locale === 'ru' ? 'Сводка набора' : 'Dataset summary'}</h2>
+      {!analytics ? <p role={analyticsError ? 'alert' : 'status'} className={`text-sm ${analyticsError ? 'text-danger' : 'text-ink-faint'}`}>{analyticsError ? (locale === 'ru' ? 'Не удалось загрузить серверные итоги.' : 'Could not load server totals.') : (locale === 'ru' ? 'Загружаем серверные итоги…' : 'Loading server totals…')}</p> : <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-dim">
+        <span>{locale === 'ru' ? 'Всего' : 'Total'}: <strong className="font-mono text-ink">{analytics.total}</strong></span>
+        {Object.entries(analytics.by_status).map(([key, value]) => <span key={`s-${key}`}>{key}: <strong className="font-mono text-ink">{value}</strong></span>)}
+        {Object.entries(analytics.by_type).map(([key, value]) => <span key={`t-${key}`}>{key}: <strong className="font-mono text-ink">{value}</strong></span>)}
+      </div>}
+    </section>
+    {server.rows.length === 0 && !server.nextCursor ? <EmptyState icon={ShieldCheck} title={translate(locale, 'nothingToCheck')} description={translate(locale, 'qualityEmptyHelp')} className="w-full" /> : <>
+      <p role="status" className="rounded border border-hairline bg-surface-2 p-3 text-sm text-ink-dim">{locale === 'ru' ? `Показана первая страница: ${server.rows.length} записей. Полные итоги рассчитаны сервером; поиск дублей проходит все страницы.` : `Showing ${server.rows.length} records from the first page. Totals are aggregated by the server; duplicate search scans every page.`}</p>
+      <section className="panel">
+        <div className="panel-header"><div><h2 className="tech-label">{locale === 'ru' ? 'Точные дубли' : 'Exact duplicates'}</h2><p className="mt-1 text-xs text-ink-faint">{locale === 'ru' ? 'Сравниваются полные данные диалогов; результаты доступны только для просмотра.' : 'Compares full conversation data; results are read-only.'}</p></div><button type="button" className="min-h-10 rounded bg-accent px-3 text-sm text-accent-ink disabled:opacity-60" onClick={() => void runServerScan()} disabled={scan.state === 'running'}>{scan.state === 'running' ? (locale === 'ru' ? 'Сканирование…' : 'Scanning…') : (locale === 'ru' ? 'Найти дубли' : 'Find duplicates')}</button></div>
+        {scan.state === 'running' && <p role="status" className="px-3 py-2 text-sm text-ink-dim">{scan.total ? `${scan.loaded} / ${scan.total}` : (locale === 'ru' ? 'Загружаем страницы…' : 'Loading pages…')}</p>}
+        {scan.state === 'error' && <p role="alert" className="px-3 py-2 text-sm text-danger">{locale === 'ru' ? 'Сканирование не завершилось. Проверьте соединение и повторите.' : 'Scan failed. Check the connection and try again.'}</p>}
+        {scan.state === 'done' && (scan.groups.length === 0 ? <p className="px-3 py-3 text-sm text-ok">{locale === 'ru' ? `Дубли не найдены среди ${scan.total} записей.` : `No duplicates found among ${scan.total} records.`}</p> : <div className="divide-y divide-hairline">{scan.groups.map((group) => <div key={group.ids[0]} className="flex flex-col gap-1 px-3 py-2"><p className="text-sm text-ink">{group.preview}</p><p className="font-mono text-xs text-ink-faint">{group.ids.length} {locale === 'ru' ? 'совпадения' : 'matches'} · {group.ids.join(', ')}</p></div>)}</div>)}
+      </section>
+      <div className="space-y-3">{server.rows.map((row) => <article key={row.id} className="rounded border border-hairline bg-surface-2 p-3"><button type="button" className="min-h-11 text-left text-sm font-medium text-ink underline-offset-2 hover:underline" onClick={() => void openConversation(row.id)}>{row.preview || row.id}</button><p className="text-xs text-ink-faint">{row.type || 'sft'} · {row.status}</p>{selected?.projectId === projectId && selected.id === row.id && (selected.state === 'loading' ? <p role="status" className="mt-2 text-xs">{locale === 'ru' ? 'Загружаем диалог…' : 'Loading conversation…'}</p> : selected.state === 'error' ? <p role="alert" className="mt-2 text-xs text-danger">{locale === 'ru' ? 'Не удалось загрузить диалог.' : 'Could not load conversation.'}</p> : <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap text-xs text-ink-dim">{JSON.stringify(selected.conversation?.data, null, 2)}</pre>)}</article>)}</div>
+      {server.nextCursor && <button type="button" className="min-h-11 self-start rounded border border-hairline px-4 text-sm" onClick={server.loadMore} disabled={server.loadingMore}>{server.loadingMore ? (locale === 'ru' ? 'Загружаем…' : 'Loading…') : (locale === 'ru' ? 'Загрузить следующую страницу' : 'Load next page')}</button>}
     </>}
   </div></div>;
   if (!project || total === undefined) return <div className="flex h-full items-center justify-center"><Spinner className="size-5" /></div>;
