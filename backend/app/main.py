@@ -397,10 +397,7 @@ def admin_delete_orphan_project(project_id: str, confirm: bool = False, auth=Dep
     project = db.get(Project, project_id)
     if not project or project.owner_id is not None or not project.deleted_at:
         raise HTTPException(404, detail={"code": "PROJECT_NOT_FOUND", "message": "Orphaned server-trash project not found"})
-    if not confirm:
-        raise HTTPException(400, detail={"code": "CONFIRMATION_REQUIRED", "message": "Explicit confirmation is required"})
-    db.delete(project)
-    db.commit()
+    raise HTTPException(403, detail={"code": "PROJECT_FORBIDDEN", "message": "Only the project owner can permanently delete this project"})
 
 
 @app.get("/api/v1/admin/trash/projects/{project_id}/conversations", response_model=ConversationPage, tags=["admin"])
@@ -468,6 +465,10 @@ def project_role(db: Session, project: Project, user: User) -> str | None:
         return "owner"
     member = db.get(ProjectMember, (project.id, user.id))
     return ("co_owner" if member.role == "coowner" else member.role) if member else None
+
+
+def can_permanently_delete_project(project: Project, role: str | None) -> bool:
+    return role == "owner"
 
 
 def resolve_share(db: Session, project_id: str, token: str | None) -> ProjectShare | None:
@@ -609,8 +610,8 @@ def permanently_delete_project(project_id: str, confirm: bool = False, auth=Depe
     project = db.get(Project, project_id)
     if not project or not project.deleted_at:
         raise HTTPException(404, detail={"code": "PROJECT_NOT_FOUND", "message": "Trashed project not found"})
-    if project_role(db, project, user) not in {"owner", "co_owner"}:
-        raise HTTPException(403, detail={"code": "PROJECT_FORBIDDEN", "message": "Only owner or co-owner can permanently delete this project"})
+    if not can_permanently_delete_project(project, project_role(db, project, user)):
+        raise HTTPException(403, detail={"code": "PROJECT_FORBIDDEN", "message": "Only the project owner can permanently delete this project"})
     if not confirm:
         raise HTTPException(400, detail={"code": "CONFIRMATION_REQUIRED", "message": "Explicit confirmation is required"})
     db.delete(project)

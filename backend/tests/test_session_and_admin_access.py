@@ -9,7 +9,7 @@ from starlette.requests import Request
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.auth import current_session, digest, optional_session, require_csrf
-from app.main import check_request_origin, conversation_preview, require_project_access
+from app.main import admin_delete_orphan_project, admin_restore_orphan_project, can_permanently_delete_project, check_request_origin, conversation_preview, permanently_delete_project, require_project_access
 from app.models import Project, ProjectMember, User, UserSession
 from app.schemas import ConversationCreate, ConversationWrite, validate_conversation_data
 from pydantic import ValidationError
@@ -20,6 +20,11 @@ class FakeSession:
         self.user = user
         self.session = session
         self.commits = 0
+        self.deleted = []
+        self.project = None
+        self.member = None
+        self.successor = None
+        self.scalar_results = []
 
     def get(self, model, _key):
         if model is UserSession:
@@ -29,14 +34,22 @@ class FakeSession:
         if model is Project:
             return self.project
         if model is ProjectMember:
-            return None
+            return self.member
         return None
+
+    def scalar(self, _statement):
+        if self.scalar_results:
+            return self.scalar_results.pop(0)
+        return self.successor
 
     def commit(self):
         self.commits += 1
 
-    def delete(self, _row):
+    def refresh(self, _row):
         pass
+
+    def delete(self, row):
+        self.deleted.append(row)
 
 
 def make_request():
@@ -113,6 +126,90 @@ class AdminReadAccessTests(unittest.TestCase):
         resolved, role = require_project_access(db, project.id, admin)
 
         self.assertIs(resolved, project)
+        self.assertEqual(role, "reader")
+        with self.assertRaises(HTTPException) as caught:
+            require_project_access(db, project.id, admin, write=True)
+        self.assertEqual(caught.exception.status_code, 403)
+
+    def test_permanent_project_delete_is_owner_only(self):
+        owned_project = SimpleNamespace(owner_id="owner-1")
+        orphaned_project = SimpleNamespace(owner_id=None)
+
+        self.assertTrue(can_permanently_delete_project(owned_project, "owner"))
+        self.assertFalse(can_permanently_delete_project(owned_project, "co_owner"))
+        self.assertFalse(can_permanently_delete_project(owned_project, "admin"))
+        self.assertFalse(can_permanently_delete_project(orphaned_project, "co_owner"))
+        self.assertFalse(can_permanently_delete_project(orphaned_project, "editor"))
+
+    def test_permanent_project_delete_api_allows_owner(self):
+        owner = SimpleNamespace(id="owner-1")
+        project = SimpleNamespace(id="project-1", owner_id=owner.id, deleted_at=datetime.now(timezone.utc))
+        db = FakeSession(owner, None)
+        db.project = project
+
+        permanently_delete_project(project.id, confirm=True, auth=(owner, None), db=db)
+
+        self.assertEqual(db.deleted, [project])
+        self.assertEqual(db.commits, 1)
+
+    def test_permanent_project_delete_api_rejects_coowner_for_owned_and_orphaned_projects(self):
+        coowner = SimpleNamespace(id="coowner-1")
+        for owner_id in ("owner-1", None):
+            with self.subTest(owner_id=owner_id):
+                project = SimpleNamespace(id="project-1", owner_id=owner_id, deleted_at=datetime.now(timezone.utc))
+                db = FakeSession(coowner, None)
+                db.project = project
+                db.member = SimpleNamespace(role="coowner")
+
+                with self.assertRaises(HTTPException) as caught:
+                    permanently_delete_project(project.id, confirm=True, auth=(coowner, None), db=db)
+
+                self.assertEqual(caught.exception.status_code, 403)
+                self.assertEqual(caught.exception.detail["code"], "PROJECT_FORBIDDEN")
+                self.assertEqual(db.deleted, [])
+                self.assertEqual(db.commits, 0)
+
+    def test_admin_cannot_permanently_delete_orphaned_project(self):
+        admin = SimpleNamespace(id="admin-1", role="admin", active=True)
+        project = SimpleNamespace(id="project-1", owner_id=None, deleted_at=datetime.now(timezone.utc))
+        db = FakeSession(admin, None)
+        db.project = project
+
+        with self.assertRaises(HTTPException) as caught:
+            admin_delete_orphan_project(project.id, confirm=True, auth=(admin, None), db=db)
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.detail["code"], "PROJECT_FORBIDDEN")
+        self.assertEqual(db.deleted, [])
+        self.assertEqual(db.commits, 0)
+
+    def test_admin_can_restore_orphaned_project_to_active_owner(self):
+        admin = SimpleNamespace(id="admin-1", role="admin", active=True)
+        successor = SimpleNamespace(id="owner-2", login="new-owner", active=True)
+        project = SimpleNamespace(
+            id="project-1", name="Recovered", description="", dataset_type="sft",
+            target_model_id="model-1", owner_id=None, deleted_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc), version=3,
+        )
+        db = FakeSession(admin, None)
+        db.project = project
+        db.successor = successor
+        db.scalar_results = [project, successor]
+
+        result = admin_restore_orphan_project(project.id, SimpleNamespace(login="new-owner"), auth=(admin, None), db=db)
+
+        self.assertEqual(result.owner_id, successor.id)
+        self.assertIsNone(project.deleted_at)
+        self.assertEqual(project.version, 4)
+        self.assertEqual(db.commits, 1)
+
+    def test_project_permission_change_does_not_expand_single_conversation_access(self):
+        admin = SimpleNamespace(id="admin-1", role="admin")
+        project = SimpleNamespace(id="project-1", owner_id="owner-1", deleted_at=None)
+        db = FakeSession(admin, None)
+        db.project = project
+
+        _, role = require_project_access(db, project.id, admin)
         self.assertEqual(role, "reader")
         with self.assertRaises(HTTPException) as caught:
             require_project_access(db, project.id, admin, write=True)

@@ -243,7 +243,6 @@ export const adminApi = {
     return apiRequest<ServerConversation>(`/admin/trash/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}`);
   },
   restoreProject(id: string, login: string) { return apiRequest<ProjectSummary>(`/admin/trash/projects/${encodeURIComponent(id)}/restore`, { method: 'POST', body: { login } }); },
-  permanentlyDeleteOrphanProject(id: string) { return apiRequest<void>(`/admin/trash/projects/${encodeURIComponent(id)}?confirm=true`, { method: 'DELETE' }); },
 };
 
 export function cursorParams(params: { cursor?: string | null; limit?: number; [key: string]: string | number | boolean | null | undefined }): string {
