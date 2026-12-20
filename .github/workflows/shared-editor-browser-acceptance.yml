@@ -1,0 +1,94 @@
+name: Shared editor browser acceptance
+
+on:
+  push:
+    branches:
+      - task/shared-editor-browser-acceptance
+
+permissions:
+  contents: read
+
+jobs:
+  browser-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.14.0
+
+      - name: Start isolated application stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .env <<'EOF'
+          POSTGRES_DB=cdf_browser_acceptance
+          POSTGRES_USER=cdf_browser_acceptance
+          POSTGRES_PASSWORD=synthetic-ci-password-not-a-secret
+          CDF_DATABASE_URL=postgresql+psycopg://cdf_browser_acceptance:synthetic-ci-password-not-a-secret@db:5432/cdf_browser_acceptance
+          CDF_COOKIE_SECURE=false
+          CDF_REGISTRATION_ENABLED=true
+          CDF_BOOTSTRAP_ADMIN_ENABLED=false
+          APP_PORT=8080
+          EOF
+          docker compose -p cdf-browser-acceptance -f docker-compose.yaml config --quiet
+          docker compose -p cdf-browser-acceptance -f docker-compose.yaml up --build --detach
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:8080/api/v1/health >/dev/null && \
+              curl --silent --fail http://127.0.0.1:8080/app.html | rg --quiet 'id="root"'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'APPLICATION_HEALTH_TIMEOUT'
+          exit 1
+
+      - name: Install pinned Playwright Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/cdf-playwright" --no-save --no-package-lock playwright@1.52.0 >/dev/null
+          node "$RUNNER_TEMP/cdf-playwright/node_modules/playwright/cli.js" install --with-deps chromium >/dev/null
+
+      - name: Run shared editor smoke
+        env:
+          CDF_BASE_URL: http://127.0.0.1:8080
+          CDF_APP_URL: http://127.0.0.1:8080/app.html
+          PLAYWRIGHT_HOME: ${{ runner.temp }}/cdf-playwright/node_modules/playwright
+        run: node scripts/shared-editor-browser-smoke.mjs
+
+      - name: Stop isolated application stack
+        if: always()
+        shell: bash
+        run: docker compose -p cdf-browser-acceptance -f docker-compose.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true
+
+  strictmode-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.14.0
+
+      - name: Install pinned pnpm and frozen frontend dependencies
+        working-directory: frontend
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.1 --activate
+          pnpm install --frozen-lockfile
+
+      - name: Run StrictMode lease regression
+        working-directory: frontend
+        run: pnpm exec vitest run src/components/dataset/ServerConversationPanel.test.ts

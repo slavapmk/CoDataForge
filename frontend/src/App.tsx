@@ -18,26 +18,9 @@ import { SettingsPage } from '@/pages/SettingsPage';
 import { AuthGate } from '@/components/auth/AuthGate';
 import { ProjectSharesPage } from '@/pages/ProjectSharesPage';
 import { ProjectTrashPage } from '@/pages/ProjectTrashPage';
-import { setActiveShareToken } from '@/lib/shareContext';
 import { DatasetLeaveNavigationContext, type DatasetLeaveHandler } from '@/components/layout/datasetLeaveNavigation';
 
-function captureShareLinkToken(): void {
-  if (typeof window === 'undefined') return;
-  const hash = window.location.hash;
-  const queryStart = hash.indexOf('?');
-  if (queryStart < 0) return;
-  const route = hash.slice(0, queryStart);
-  const params = new URLSearchParams(hash.slice(queryStart + 1));
-  const token = params.get('share');
-  if (!token) return;
-  setActiveShareToken(token);
-  params.delete('share');
-  const rest = params.toString();
-  window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${route}${rest ? `?${rest}` : ''}`);
-}
-
 export default function App() {
-  captureShareLinkToken();
   const theme = useUiStore((s) => s.theme);
   const datasetLeaveHandler = useRef<DatasetLeaveHandler | null>(null);
   const leaveNavigation = useMemo(() => ({

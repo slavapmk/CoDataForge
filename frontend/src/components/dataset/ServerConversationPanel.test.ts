@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react';
+import { act, createElement, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, conversationsApi } from '@/lib/api';
@@ -40,6 +40,18 @@ async function edit(value: string) {
 }
 
 describe('ServerConversationPanel snapshot races', () => {
+  it('acquires only once when StrictMode replays the initial effect', async () => {
+    const acquire = vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+
+    await act(async () => root.render(createElement(StrictMode, null,
+      createElement(ServerConversationPanel, { projectId: 'p', userId: 'u', canEdit: true, conversation: snapshot(1, 'old') as never, onNavigate: vi.fn(), onSaved: vi.fn() }),
+    )));
+
+    expect(acquire).toHaveBeenCalledOnce();
+    expect(message().disabled).toBe(false);
+  });
+
   it('keeps incomplete tool call JSON visible, reports it, and blocks save and close until repaired', async () => {
     const acquire = vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
     vi.spyOn(conversationsApi, 'get').mockResolvedValue({ ...snapshot(1, 'old'), data: { type: 'sft', messages: [{ role: 'assistant', content: '', toolCalls: [{ id: 'call-1', type: 'function', function: { name: 'keep_me', arguments: '{}' } }] }] } } as never);
