@@ -21,6 +21,7 @@ class ImportErrorSafetyTests(unittest.TestCase):
         db = MagicMock()
         db.__enter__.return_value = db
         db.query.return_value.filter.return_value.count.return_value = 0
+        db.scalar.return_value = job
         db.get.side_effect = lambda model, key: {BackgroundJob: job, UserSession: session, User: user, Project: project, ProjectMember: None, JobImportRecord: None, JobReportError: None}[model]
         original_validate = worker.validate_conversation_data
         def validate(item):

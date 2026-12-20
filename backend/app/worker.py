@@ -5,7 +5,7 @@ from uuid import uuid4
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import event, select, text, update
+from sqlalchemy import delete, event, select, text, update
 from sqlalchemy.orm import sessionmaker
 
 from app.db import SessionLocal, engine
@@ -158,7 +158,7 @@ def process_import(job_id: str, project_id: str, user_id: str, session_id: str, 
     with path.open("r", encoding="utf-8-sig") as source:
         for line_no, line in enumerate(source, 1):
             with SessionLocal() as db:
-                job = db.get(BackgroundJob, job_id)
+                job = db.scalar(select(BackgroundJob).where(BackgroundJob.id == job_id).with_for_update())
                 if not job or job.state == "cancelled":
                     path.unlink(missing_ok=True)
                     return
@@ -213,7 +213,7 @@ def process_import(job_id: str, project_id: str, user_id: str, session_id: str, 
                 job.updated_at = datetime.now(timezone.utc)
                 db.commit()
     with SessionLocal() as db:
-        job = db.get(BackgroundJob, job_id)
+        job = db.scalar(select(BackgroundJob).where(BackgroundJob.id == job_id).with_for_update())
         if job and job.state == "running":
             job.state, job.progress = "succeeded", 100
             job.finished_at = job.updated_at = datetime.now(timezone.utc)
@@ -265,15 +265,12 @@ def run_forever() -> None:
 
 def cleanup_expired() -> None:
     now = datetime.now(timezone.utc)
+    paths_to_remove = []
     with SessionLocal() as db:
         rows = db.scalars(select(BackgroundJob).where(BackgroundJob.finished_at.is_not(None), BackgroundJob.finished_at < now - timedelta(hours=24), BackgroundJob.artifact_path.is_not(None))).all()
         for row in rows:
             Path(row.artifact_path).unlink(missing_ok=True)
             row.artifact_path = None
-        uploads = db.scalars(select(JobUpload).where(JobUpload.created_at < now - timedelta(days=1), JobUpload.state == "staged")).all()
-        for upload in uploads:
-            Path(upload.path).unlink(missing_ok=True)
-            db.delete(upload)
         active_imports = db.scalars(select(BackgroundJob).where(
             BackgroundJob.kind == "import",
             BackgroundJob.state.in_(("queued", "running")),
@@ -283,13 +280,25 @@ def cleanup_expired() -> None:
             for job in active_imports
             if (job.options or {}).get("upload_id")
         }
-        accepted = db.scalars(select(JobUpload).where(JobUpload.created_at < now - timedelta(days=1), JobUpload.state == "accepted")).all()
-        for upload in accepted:
-            if upload.id in active_upload_ids:
+        uploads = db.scalars(select(JobUpload).where(
+            (JobUpload.state == "deleting") |
+            ((JobUpload.created_at < now - timedelta(days=1)) & JobUpload.state.in_(("staged", "accepted")))
+        ).with_for_update(skip_locked=True)).all()
+        for upload in uploads:
+            if upload.state == "accepted" and upload.id in active_upload_ids:
                 continue
-            Path(upload.path).unlink(missing_ok=True)
-            db.delete(upload)
+            # Commit ownership before touching the file. Enqueue locks and
+            # revalidates this row, so it cannot accept a path being removed.
+            upload.state = "deleting"
+            paths_to_remove.append((upload.id, upload.path))
         db.commit()
+    # Re-read and conditionally remove only our claimed rows. A concurrent
+    # recovery pass skips these row locks and a later pass resumes "deleting".
+    for upload_id, upload_path in paths_to_remove:
+        Path(upload_path).unlink(missing_ok=True)
+        with SessionLocal() as db:
+            db.execute(delete(JobUpload).where(JobUpload.id == upload_id, JobUpload.state == "deleting"))
+            db.commit()
 
 
 if __name__ == "__main__":

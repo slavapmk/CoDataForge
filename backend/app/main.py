@@ -1268,7 +1268,9 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
     else:
         if not data.upload_id:
             raise HTTPException(422, detail={"code": "UPLOAD_REQUIRED", "message": "Import requires an accepted upload"})
-        upload = db.get(JobUpload, data.upload_id)
+        # Serialize acceptance with TTL cleanup. Cleanup changes expired rows
+        # to "deleting" under the same row lock before unlinking their files.
+        upload = db.scalar(select(JobUpload).where(JobUpload.id == data.upload_id).with_for_update())
         if not upload or upload.project_id != project_id or upload.user_id != user.id or upload.session_id != session.id or upload.state != "staged":
             raise HTTPException(404, detail={"code": "UPLOAD_NOT_FOUND", "message": "Staged upload not found"})
         if Path(upload.filename).suffix.lower() not in {".jsonl", ".ndjson"}:
@@ -1310,7 +1312,9 @@ def get_job(job_id: str, share_token: str | None = Header(default=None, alias="X
 @app.post("/api/v1/jobs/{job_id}/cancel", response_model=JobOut, tags=["jobs"])
 def cancel_job(job_id: str, share_token: str | None = Header(default=None, alias="X-Share-Token"), auth=Depends(require_csrf), db: Session = Depends(db_session)):
     user, _ = auth
-    row = db.get(BackgroundJob, job_id)
+    # Serialize cancellation with import row commits so a row is either fully
+    # committed before cancellation or the worker observes the cancelled state.
+    row = db.scalar(select(BackgroundJob).where(BackgroundJob.id == job_id).with_for_update())
     if not row:
         raise HTTPException(404, detail={"code": "JOB_NOT_FOUND", "message": "Job not found"})
     require_job_access(db, row, user, share_token)
