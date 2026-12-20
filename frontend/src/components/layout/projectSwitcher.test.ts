@@ -27,9 +27,9 @@ describe('server project switcher', () => {
 
     const result = await loadAuthorizedProjectSwitcherProjects('server-a');
 
-    expect(get).toHaveBeenCalledWith('server-a');
-    expect(list).toHaveBeenNthCalledWith(1, null, PROJECT_SWITCHER_PAGE_SIZE);
-    expect(list).toHaveBeenNthCalledWith(2, 'next', PROJECT_SWITCHER_PAGE_SIZE);
+    expect(get).toHaveBeenCalledWith('server-a', { signal: undefined });
+    expect(list).toHaveBeenNthCalledWith(1, null, PROJECT_SWITCHER_PAGE_SIZE, { signal: undefined });
+    expect(list).toHaveBeenNthCalledWith(2, 'next', PROJECT_SWITCHER_PAGE_SIZE, { signal: undefined });
     expect(result).toEqual([
       { id: 'server-a', name: 'Alpha', datasetType: 'sft' },
       { id: 'server-b', name: 'Beta', datasetType: 'preference' },

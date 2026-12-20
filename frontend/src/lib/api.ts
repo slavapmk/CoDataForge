@@ -234,10 +234,10 @@ async function downloadJobFile(jobId: string, path: string, token?: string | nul
 }
 
 export const projectsApi = {
-  list(cursor?: string | null, limit = 50) {
-    return apiRequest<CursorPage<ProjectSummary>>(`/projects${cursorParams({ cursor, limit })}`);
+  list(cursor?: string | null, limit = 50, options: Pick<RequestInit, 'signal'> = {}) {
+    return apiRequest<CursorPage<ProjectSummary>>(`/projects${cursorParams({ cursor, limit })}`, options);
   },
-  get(id: string) { return apiRequest<ProjectSummary>(`/projects/${encodeURIComponent(id)}`); },
+  get(id: string, options: Pick<RequestInit, 'signal'> = {}) { return apiRequest<ProjectSummary>(`/projects/${encodeURIComponent(id)}`, options); },
   analytics(id: string) { return apiRequest<ProjectAnalytics>(`/projects/${encodeURIComponent(id)}/analytics`); },
   create(input: { name: string; description: string; dataset_type: ProjectSummary['dataset_type']; target_model_id: string }) {
     return apiRequest<ProjectSummary>('/projects', { method: 'POST', body: input });

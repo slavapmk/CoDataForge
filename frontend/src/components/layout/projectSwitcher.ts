@@ -20,22 +20,29 @@ export function toSwitcherProject(project: ProjectSummary): ProjectSwitcherProje
 }
 
 /** Load the authorized server list only after confirming this route is a server project. */
-export async function loadAuthorizedProjectSwitcherProjects(projectId: string): Promise<ProjectSwitcherProject[]> {
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+}
+
+export async function loadAuthorizedProjectSwitcherProjects(projectId: string, signal?: AbortSignal): Promise<ProjectSwitcherProject[]> {
   try {
-    await projectsApi.get(projectId);
+    await projectsApi.get(projectId, { signal });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) throw new LocalProjectRouteNotFound();
     throw error;
   }
+  throwIfAborted(signal);
   const projects: ProjectSummary[] = [];
   let cursor: string | null = null;
   const requestedCursors = new Set<string>();
   do {
     if (cursor && requestedCursors.has(cursor)) throw new Error('Project list cursor repeated.');
     if (cursor) requestedCursors.add(cursor);
-    const page = await projectsApi.list(cursor, PROJECT_SWITCHER_PAGE_SIZE);
+    const page = await projectsApi.list(cursor, PROJECT_SWITCHER_PAGE_SIZE, { signal });
     projects.push(...page.items);
     cursor = page.next_cursor;
+    throwIfAborted(signal);
   } while (cursor);
 
   const seen = new Set<string>();
@@ -90,6 +97,7 @@ export function useProjectSwitcherProjects(
   localProjectsRef.current = localProjects;
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     if (!projectId || !serverEnabled) {
       setState({ scopeKey, projectId, status: 'ready', source: 'local', projects: localProjectsRef.current });
@@ -97,7 +105,7 @@ export function useProjectSwitcherProjects(
     }
 
     setState({ scopeKey, projectId, status: 'loading' });
-    void loadAuthorizedProjectSwitcherProjects(projectId).then((projects) => {
+    void loadAuthorizedProjectSwitcherProjects(projectId, controller.signal).then((projects) => {
       if (active) setState({ scopeKey, projectId, status: 'ready', source: 'server', projects });
     }).catch((error: unknown) => {
       if (!active) return;
@@ -107,7 +115,7 @@ export function useProjectSwitcherProjects(
         setState({ scopeKey, projectId, status: 'error', error });
       }
     });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [scopeKey, projectId, serverEnabled, attempt]);
 
   const scopedState = projectSwitcherStateForScope(scopeKey, projectId, state);

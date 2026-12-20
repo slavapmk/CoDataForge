@@ -27,12 +27,14 @@ describe('NavRail dataset leave navigation with HashRouter', () => {
   let host: HTMLDivElement | undefined;
   afterEach(async () => {
     if (root) await act(async () => root?.unmount());
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/`);
     host?.remove(); root = undefined; host = undefined;
   });
 
   it('waits for the dataset leave handshake before changing the hash route', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    window.location.hash = '#/p/project/data';
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/p/project/data`);
     let proceed: (() => void) | undefined;
     const handler: DatasetLeaveHandler = (continueNavigation) => { proceed = continueNavigation; };
     host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
@@ -49,7 +51,7 @@ describe('NavRail dataset leave navigation with HashRouter', () => {
 
   it('leaves modified clicks to the browser', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    window.location.hash = '#/p/project/data';
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/p/project/data`);
     let requested = false;
     const handler: DatasetLeaveHandler = () => { requested = true; };
     host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
@@ -61,11 +63,12 @@ describe('NavRail dataset leave navigation with HashRouter', () => {
 
   it('keeps the unsaved editor mounted until Dashboard navigation is approved', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    window.location.hash = '#/p/project/data';
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/p/project/data`);
     let proceed: (() => void) | undefined;
     const handler: DatasetLeaveHandler = (continueNavigation) => { proceed = continueNavigation; };
     host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
     await act(async () => root?.render(createElement(HashRouter, null, createElement(TestLayout, { handler }))));
+    expect(host.textContent).toContain('/p/project/data');
     const dashboardLink = host.querySelector<HTMLAnchorElement>('a[aria-label="CoDataForge: all projects"]');
     expect(dashboardLink).not.toBeNull();
     await act(async () => dashboardLink?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })));
