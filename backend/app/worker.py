@@ -15,6 +15,15 @@ from app.schemas import validate_conversation_data
 from app.import_errors import internal_import_error
 
 
+def public_export_error_code(exc: Exception) -> str:
+    """Map known export failures to stable codes without retaining diagnostics."""
+    if isinstance(exc, ValueError) and exc.args == ("FORMAT_UNSUPPORTED",):
+        return "FORMAT_UNSUPPORTED"
+    if isinstance(exc, RuntimeError) and exc.args == ("ACCESS_REVOKED",):
+        return "ACCESS_REVOKED"
+    return "JOB_FAILED"
+
+
 def output_root() -> Path:
     root = Path(os.environ.get("CDF_JOB_DIR", "/data/jobs"))
     root.mkdir(parents=True, exist_ok=True)
@@ -133,7 +142,7 @@ def process_one() -> bool:
         with SessionLocal() as db:
             live = db.get(BackgroundJob, job_id)
             if live and live.state not in {"cancelled", "succeeded"}:
-                live.state, live.error_code = "failed", ("JOB_FAILED" if kind == "import" else str(exc)[:64] or "JOB_FAILED")
+                live.state, live.error_code = "failed", "JOB_FAILED" if kind == "import" else public_export_error_code(exc)
                 live.finished_at = datetime.now(timezone.utc)
                 db.commit()
     return True

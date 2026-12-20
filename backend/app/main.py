@@ -1181,6 +1181,9 @@ def job_out(row: BackgroundJob) -> JobOut:
     error_code = row.error_code
     if row.kind == "import" and error_code not in {None, "ACCESS_REVOKED", "JOB_FAILED"}:
         error_code = "JOB_FAILED"
+    elif row.kind == "export" and error_code not in {None, "ACCESS_REVOKED", "FORMAT_UNSUPPORTED", "JOB_FAILED"}:
+        # Older workers stored exception text here. Never expose that legacy value.
+        error_code = "JOB_FAILED"
     return JobOut(id=row.id, project_id=row.project_id, kind=row.kind, state=row.state, progress=row.progress, report=report, error_code=error_code, created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat(), finished_at=row.finished_at.isoformat() if row.finished_at else None)
 
 

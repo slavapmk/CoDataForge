@@ -76,7 +76,7 @@ class ImportErrorSafetyTests(unittest.TestCase):
             job.error_code = value
             self.assertEqual(main.job_out(job).error_code, expected)
         job.kind = "export"
-        self.assertEqual(main.job_out(job).error_code, "legacy")
+        self.assertEqual(main.job_out(job).error_code, "JOB_FAILED")
 
     def test_all_report_surfaces_reconstruct_legacy_messages(self):
         legacy = {"row": 8, "code": "INVALID_RECORD", "message": "fixed synthetic internal message"}
