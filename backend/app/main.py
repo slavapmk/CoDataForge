@@ -188,7 +188,17 @@ def me(response: Response, auth=Depends(current_session)):
     return session_payload(user, csrf, row)
 
 
-@app.patch("/api/v1/auth/preferences", response_model=UserOut, tags=["accounts"])
+@app.patch(
+    "/api/v1/auth/preferences", response_model=UserOut, tags=["accounts"],
+    responses={409: {"description": "Session changed (SESSION_CHANGED)", "content": {"application/json": {
+        "schema": {"type": "object", "required": ["error"], "properties": {"error": {
+            "type": "object", "required": ["code", "message", "details", "request_id"], "properties": {
+                "code": {"type": "string", "const": "SESSION_CHANGED"}, "message": {"type": "string"},
+                "details": {}, "request_id": {"type": ["string", "null"]},
+            },
+        }}},
+    }}}},
+)
 def update_preferences(data: PreferencesUpdate, expected_session: str | None = Header(default=None, alias="X-Expected-Session"), auth=Depends(require_csrf), db: Session = Depends(db_session)):
     user, session = auth
     if expected_session is not None and expected_session != session.public_id:

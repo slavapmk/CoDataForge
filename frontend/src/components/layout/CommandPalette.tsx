@@ -104,7 +104,7 @@ export function CommandPalette() {
   const toggleTheme = () => {
     const next = useUiStore.getState().theme === 'dark' ? 'light' : 'dark';
     preference.choose(next, setTheme, (value, sessionId) => authApi.updatePreferences({ theme: value }, sessionId),
-      () => toast.error(translate(preferredLocale(), 'themeSaveFailed')));
+      (failure) => toast.error(translate(preferredLocale(), failure === 'session' ? 'themeSessionFailed' : 'themeSaveFailed')));
   };
 
   const handleOpenChange = (next: boolean) => {

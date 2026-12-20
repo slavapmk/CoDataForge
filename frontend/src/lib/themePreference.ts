@@ -4,13 +4,15 @@ import { useUiStore } from './store';
 import { useAuthSessionId } from '@/components/auth/AuthGate';
 import { ApiError } from './api';
 
+export type ThemeFailure = 'restored' | 'session';
+
 type Choice = {
   theme: Theme;
   epoch: number;
   serial: number;
   setTheme: (theme: Theme) => void;
   save: (theme: Theme, sessionId: string) => Promise<unknown>;
-  fail: () => void;
+  fail: (failure: ThemeFailure) => void;
 };
 type Account = { confirmed: Theme; running: boolean; pending?: Choice };
 
@@ -21,13 +23,13 @@ export class ThemePreferenceCoordinator {
   private epoch = 0;
   private serial = 0;
   private listeners = new Set<() => void>();
-  private failed = false;
+  private failed: ThemeFailure | null = null;
   private mounts = 0;
   private active = false;
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getFailure = () => this.failed;
-  private setFailure(value: boolean) {
+  private setFailure(value: ThemeFailure | null) {
     if (this.failed === value) return;
     this.failed = value;
     this.listeners.forEach((listener) => listener());
@@ -44,7 +46,7 @@ export class ThemePreferenceCoordinator {
         if (account) account.confirmed = current;
         else this.accounts.set(userId, { confirmed: current, running: false });
       }
-      this.setFailure(false);
+      this.setFailure(null);
     }
     this.mounts++;
     const epoch = this.epoch;
@@ -56,7 +58,7 @@ export class ThemePreferenceCoordinator {
           this.epoch++;
           this.active = false;
           for (const account of this.accounts.values()) account.pending = undefined;
-          this.setFailure(false);
+          this.setFailure(null);
         }
       });
     };
@@ -64,7 +66,7 @@ export class ThemePreferenceCoordinator {
 
   choose(next: Theme, current: Theme, userId: string | null, setTheme: Choice['setTheme'], save: Choice['save'], fail: Choice['fail']) {
     const serial = ++this.serial;
-    this.setFailure(false);
+    this.setFailure(null);
     setTheme(next);
     if (!userId) return;
     let account = this.accounts.get(userId);
@@ -91,15 +93,15 @@ export class ThemePreferenceCoordinator {
       if (error instanceof ApiError && (error.code === 'SESSION_CHANGED' || error.code === 'CSRF_INVALID' || error.status === 401)) {
         account.pending = undefined;
         if (choice.epoch === this.epoch && this.userId === userId) {
-          this.setFailure(true);
-          choice.fail();
+          this.setFailure('session');
+          choice.fail('session');
         }
         return;
       }
       if (choice.epoch === this.epoch && this.userId === userId && choice.serial === this.serial) {
         choice.setTheme(account.confirmed);
-        this.setFailure(true);
-        choice.fail();
+        this.setFailure('restored');
+        choice.fail('restored');
       }
     }).finally(() => {
       account.running = false;

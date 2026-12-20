@@ -177,7 +177,7 @@ export function SettingsPage() {
               onCheckedChange={(checked) => { void changeTheme(checked ? 'light' : 'dark'); }}
             />
           </div>
-          {preference.failed && <p role="alert" className="text-[13px] text-danger">{t('themeSaveFailed')}</p>}
+          {preference.failed && <p role="alert" className="text-[13px] text-danger">{t(preference.failed === 'session' ? 'themeSessionFailed' : 'themeSaveFailed')}</p>}
         </Section>
 
         <Section kicker="CoDataForge" title={t('about')}>

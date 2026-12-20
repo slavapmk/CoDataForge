@@ -57,7 +57,7 @@ export function SiteHeader() {
   const changeTheme = () => {
     const next = useUiStore.getState().theme === 'dark' ? 'light' : 'dark';
     preference.choose(next, setTheme, (value, sessionId) => authApi.updatePreferences({ theme: value }, sessionId),
-      () => toast.error(translate(locale, 'themeSaveFailed')));
+      (failure) => toast.error(translate(locale, failure === 'session' ? 'themeSessionFailed' : 'themeSaveFailed')));
   };
   const themeLabel = locale === 'ru'
     ? theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'

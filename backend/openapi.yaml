@@ -43,7 +43,7 @@ paths:
       security: [{SessionCookie: []}]
       parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginChange'}}}}
-      responses: {'200': {description: Login changed and CSRF token rotated}, '409': {$ref: '#/components/responses/Conflict'}}
+      responses: {'200': {description: Login changed and CSRF token rotated, content: {application/json: {schema: {$ref: '#/components/schemas/SessionResult'}}}}, '409': {$ref: '#/components/responses/Conflict'}}
   /auth/logout:
     post:
       tags: [accounts]
@@ -55,15 +55,17 @@ paths:
     get:
       tags: [accounts]
       responses:
-        '200': {description: Current account, refreshed CSRF token and session, content: {application/json: {schema: {$ref: '#/components/schemas/SessionResult'}}}}
+        '200': {description: 'Current account, refreshed CSRF token and session', content: {application/json: {schema: {$ref: '#/components/schemas/SessionResult'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
   /auth/preferences:
     patch:
       tags: [accounts]
       security: [{SessionCookie: []}]
-      parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
+      parameters: [{$ref: '#/components/parameters/CsrfHeader'}, {in: header, name: X-Expected-Session, required: false, description: Public session identifier to guard against a changed session, schema: {type: string}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Preferences'}}}}
-      responses: {'200': {description: Account preferences saved}}
+      responses:
+        '200': {description: Account preferences saved}
+        '409': {description: Session changed (SESSION_CHANGED), content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {error: {code: SESSION_CHANGED, message: Session changed, details: null, request_id: null}}}}}
   /auth/sessions:
     get:
       tags: [accounts]
@@ -81,7 +83,7 @@ paths:
       security: [{SessionCookie: []}]
       parameters: [{$ref: '#/components/parameters/CsrfHeader'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordChange'}}}}
-      responses: {'200': {description: Password changed; other sessions revoked}}
+      responses: {'200': {description: Password changed; other sessions revoked, content: {application/json: {schema: {$ref: '#/components/schemas/SessionResult'}}}}}
   /admin/users/{user_id}/sessions:
     get:
       tags: [admin]
@@ -180,7 +182,7 @@ paths:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/BootstrapCredentials'}}}
       responses:
-        '200': {description: Credentials changed and temporary session revoked}
+        '200': {description: Credentials changed and temporary session revoked, content: {application/json: {schema: {$ref: '#/components/schemas/SessionResult'}}}}
         '403': {$ref: '#/components/responses/Forbidden'}
   /projects:
     get:
@@ -334,6 +336,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Presence'}}}}
       responses: {'200': {description: Presence heartbeat saved, content: {application/json: {schema: {$ref: '#/components/schemas/PresenceOut'}}}}}
   /projects/{project_id}/conversations:
+    parameters: [{in: path, name: project_id, required: true, schema: {type: string, format: uuid}}]
     get:
       tags: [conversations]
       security: [{SessionCookie: []}, {}]
@@ -374,7 +377,7 @@ paths:
       responses:
         '200': {description: Per-conversation updated or skipped outcomes, content: {application/json: {schema: {$ref: '#/components/schemas/BulkConversationsOut'}}}}
         '403': {$ref: '#/components/responses/Forbidden'}
-        '422': {description: Invalid operation, missing required values, or unconfirmed trash}
+        '422': {description: 'Invalid operation, missing required values, or unconfirmed trash'}
   /projects/{project_id}/conversations/{conversation_id}:
     parameters:
       - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
@@ -399,7 +402,7 @@ paths:
       responses:
         '200': {description: Saved conversation and incremented version}
         '409': {$ref: '#/components/responses/Conflict'}
-        '423': {description: Lease is missing, expired, or belongs to another tab}
+        '423': {description: 'Lease is missing, expired, or belongs to another tab'}
   /projects/{project_id}/conversations/{conversation_id}/lease:
     post:
       tags: [conversations]
@@ -465,6 +468,7 @@ paths:
         - {$ref: '#/components/parameters/CsrfHeader'}
       responses: {'204': {description: Trashed conversation permanently deleted}}
   /projects/{project_id}/uploads:
+    parameters: [{in: path, name: project_id, required: true, schema: {type: string, format: uuid}}]
     post:
       tags: [jobs]
       security: [{SessionCookie: []}]
@@ -474,6 +478,7 @@ paths:
         content: {multipart/form-data: {schema: {type: object, required: [file], properties: {file: {type: string, format: binary}}}}}
       responses: {'201': {description: Upload staged but not yet accepted, content: {application/json: {schema: {$ref: '#/components/schemas/Upload'}}}}, '413': {description: Upload too large}}
   /projects/{project_id}/jobs:
+    parameters: [{in: path, name: project_id, required: true, schema: {type: string, format: uuid}}]
     post:
       tags: [jobs]
       security: [{SessionCookie: []}, {}]
@@ -852,16 +857,17 @@ components:
         password: {type: string, minLength: 1, maxLength: 256, format: password}
     SessionResult:
       type: object
-      required: [user, authenticated]
+      required: [user, authenticated, session_id]
       properties:
         user: {type: object, required: [id, login, role, must_change_credentials, locale, theme], properties: {id: {type: string, format: uuid}, login: {type: string}, role: {type: string}, must_change_credentials: {type: boolean}, locale: {type: string, enum: [en, ru]}, theme: {type: string, enum: [light, dark, system]}}}
         authenticated: {type: boolean}
         csrf_token: {type: [string, 'null']}
+        session_id: {type: string, description: 'Public session identifier, not the cookie credential'}
     SessionInfo:
       type: object
       required: [id, user_agent, created_at, last_seen_at, expires_at, current]
       properties:
-        id: {type: string, format: uuid, description: Public session identifier, not the cookie credential}
+        id: {type: string, format: uuid, description: 'Public session identifier, not the cookie credential'}
         user_agent: {type: string}
         created_at: {type: string, format: date-time}
         last_seen_at: {type: string, format: date-time}

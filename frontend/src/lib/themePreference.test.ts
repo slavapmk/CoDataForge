@@ -36,7 +36,7 @@ describe('theme preference coordination', () => {
     expect(s.save.mock.calls).toEqual([['light', 'user-a'], ['dark', 'user-a']]);
     last.resolve(); await flush();
     expect(s.theme()).toBe('dark');
-    expect(s.coordinator.getFailure()).toBe(false);
+    expect(s.coordinator.getFailure()).toBe(null);
   });
 
   it('preserves the last light choice after the first light request fails', async () => {
@@ -72,9 +72,10 @@ describe('theme preference coordination', () => {
     last.reject(new Error('offline')); await flush();
     expect(s.theme()).toBe('light');
     expect(s.fail).toHaveBeenCalledTimes(1);
-    expect(s.coordinator.getFailure()).toBe(true);
+    expect(s.coordinator.getFailure()).toBe('restored');
+    expect(s.fail).toHaveBeenCalledWith('restored');
     s.choose('dark');
-    expect(s.coordinator.getFailure()).toBe(false);
+    expect(s.coordinator.getFailure()).toBe(null);
   });
 
   it('discards queued work and ignores old failures after switching accounts', async () => {
@@ -113,7 +114,8 @@ describe('theme preference coordination', () => {
     expect(s.save.mock.calls).toEqual([['light', 'user-a']]);
     expect(s.theme()).toBe('dark');
     expect(s.fail).toHaveBeenCalledTimes(1);
-    expect(s.coordinator.getFailure()).toBe(true);
+    expect(s.coordinator.getFailure()).toBe('session');
+    expect(s.fail).toHaveBeenCalledWith('session');
   });
 
   it('drops pending choices on CSRF rotation without an old rollback', async () => {
@@ -124,7 +126,19 @@ describe('theme preference coordination', () => {
     await flush();
     expect(s.save).toHaveBeenCalledTimes(1);
     expect(s.theme()).toBe('dark');
-    expect(s.fail).toHaveBeenCalledTimes(1);
+    expect(s.fail).toHaveBeenCalledWith('session');
+    expect(s.coordinator.getFailure()).toBe('session');
+  });
+
+  it('drops pending choices on 401 without an old rollback', async () => {
+    const s = setup(); const first = deferred();
+    s.save.mockReturnValueOnce(first.promise);
+    s.choose('light'); s.choose('dark');
+    first.reject(new ApiError(401, {}, 'expired')); await flush();
+    expect(s.save).toHaveBeenCalledTimes(1);
+    expect(s.theme()).toBe('dark');
+    expect(s.fail).toHaveBeenCalledWith('session');
+    expect(s.coordinator.getFailure()).toBe('session');
   });
 
   it('keeps guest choices local', () => {
