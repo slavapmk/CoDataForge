@@ -1,0 +1,71 @@
+name: Account lifecycle browser acceptance
+
+on:
+  push:
+    branches:
+      - task/account-browser-acceptance
+
+permissions:
+  contents: read
+
+jobs:
+  account-browser-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.14.0
+
+      - name: Start isolated application stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          cdf_db_password="$(openssl rand -hex 32)"
+          cat > .env <<ENV
+          POSTGRES_DB=cdf_account_acceptance
+          POSTGRES_USER=cdf_account_acceptance
+          POSTGRES_PASSWORD=${cdf_db_password}
+          CDF_DATABASE_URL=postgresql+psycopg://cdf_account_acceptance:${cdf_db_password}@db:5432/cdf_account_acceptance
+          CDF_COOKIE_SECURE=false
+          CDF_REGISTRATION_ENABLED=true
+          CDF_BOOTSTRAP_ADMIN_ENABLED=true
+          APP_PORT=8080
+          ENV
+          unset cdf_db_password
+          docker compose -p cdf-account-acceptance -f docker-compose.yaml config --quiet
+          docker compose -p cdf-account-acceptance -f docker-compose.yaml up --build --detach
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:8080/api/v1/health >/dev/null && \
+              curl --silent --fail http://127.0.0.1:8080/app.html | grep -F 'id="root"' >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'APPLICATION_HEALTH_TIMEOUT'
+          exit 1
+
+      - name: Install pinned Playwright Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/cdf-playwright" --no-save --no-package-lock playwright@1.52.0 >/dev/null
+          node "$RUNNER_TEMP/cdf-playwright/node_modules/playwright/cli.js" install --with-deps chromium >/dev/null
+
+      - name: Run account lifecycle browser smoke
+        env:
+          CDF_BASE_URL: http://127.0.0.1:8080
+          CDF_APP_URL: http://127.0.0.1:8080/app.html
+          PLAYWRIGHT_HOME: ${{ runner.temp }}/cdf-playwright/node_modules/playwright
+        run: node scripts/account-browser-smoke.mjs
+
+      - name: Stop isolated application stack
+        if: always()
+        shell: bash
+        run: docker compose -p cdf-account-acceptance -f docker-compose.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true
