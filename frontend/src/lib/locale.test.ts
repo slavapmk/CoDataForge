@@ -39,11 +39,13 @@ describe('locale dictionaries', () => {
         'importSourceLabel', 'importSourceHelpFile', 'importSourceHelpPaste',
         'importSourceHelpHf', 'importSourceHelpDocument', 'exportStepsLabel',
         'exportStepFormat', 'exportStepOptions', 'exportStepDownload',
+        'serverExportStatusHelp', 'exportJobProgress',
       ] as const) {
         expect(translate(locale, key), `${locale}.${key}`).not.toBe('');
       }
       expect(translate(locale, 'exportExamplesSummary')).toContain('{count}');
       expect(translate(locale, 'exportSkippedSummary')).toContain('{count}');
+      expect(translate(locale, 'exportJobProgress')).toContain('{progress}');
     }
   });
 });
