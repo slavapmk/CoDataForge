@@ -21,7 +21,7 @@ from app.db import engine, SessionLocal
 from app.exporters import validate as validate_export_format
 from app.import_errors import public_import_error
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, JobReportError, Conversation, ConversationLease, ConversationVersion, Project, ProjectMember, ProjectShare, ProjectPresence, ServerSetting, User, UserSession
-from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, ProjectAnalytics, SessionOut, ShareCreate, ShareOut, UserOut
+from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, ExportJobOptions, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, ProjectAnalytics, SessionOut, ShareCreate, ShareOut, UserOut
 
 password_hash = PasswordHash.recommended()
 app = FastAPI(title="CoDataForge API", version="1.0.0", openapi_url="/api/v1/openapi.json", docs_url="/api/v1/docs")
@@ -1220,6 +1220,32 @@ def is_job_idempotency_conflict(exc: IntegrityError) -> bool:
     )
 
 
+def normalized_job_intent(kind: str, options: dict, upload_id: str | None) -> tuple:
+    if kind == "import":
+        return (kind, {}, upload_id)
+
+    # These values describe the server's snapshot, not the client's request.
+    request_options = {key: value for key, value in options.items()
+                       if key not in {"project_name", "snapshot_created_at"}}
+    fields = ExportJobOptions.model_fields
+    known = {key: value for key, value in request_options.items() if key in fields}
+    extra = {key: value for key, value in request_options.items() if key not in fields}
+    normalized = ExportJobOptions.model_validate(known).model_dump(exclude_none=True)
+    # The optional style used to be omitted when the client did not send it.
+    # Keep that distinction for old rows while treating all other schema
+    # defaults as their actual effective values.
+    if "reasoning_style" not in known:
+        normalized.pop("reasoning_style", None)
+    for key in ("statuses", "conversation_ids"):
+        if normalized.get(key) is not None:
+            normalized[key] = sorted(set(normalized[key]))
+    return (kind, normalized, extra, None)
+
+
+def existing_job_matches_intent(row: BackgroundJob, intent: tuple) -> bool:
+    return normalized_job_intent(row.kind, row.options or {}, (row.options or {}).get("upload_id")) == intent
+
+
 @app.post("/api/v1/projects/{project_id}/jobs", response_model=JobOut, status_code=202, tags=["jobs"])
 def create_job(project_id: str, data: JobCreate, share_token: str | None = Header(default=None, alias="X-Share-Token"), csrf_header: str | None = Header(default=None, alias="X-CSRF-Token"), auth=Depends(optional_session), db: Session = Depends(db_session)):
     user, session = auth if auth else (None, None)
@@ -1234,15 +1260,18 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
     if data.kind == "export" and role not in {"owner", "co_owner", "editor", "reader"}:
         raise HTTPException(403, detail={"code": "PROJECT_FORBIDDEN", "message": "Export access denied"})
     session_key = session.id if session else f"share:{share_context.id}"
-    existing = db.scalar(select(BackgroundJob).where(BackgroundJob.session_id == session_key, BackgroundJob.idempotency_key == data.idempotency_key, BackgroundJob.project_id == project_id, BackgroundJob.kind == data.kind))
-    if existing:
-        return job_out(existing)
-    reused = db.scalar(select(BackgroundJob).where(BackgroundJob.session_id == session_key, BackgroundJob.idempotency_key == data.idempotency_key))
-    if reused:
-        raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
     options = data.options.model_dump(exclude_none=True)
     if "reasoning_style" not in data.options.model_fields_set:
         options.pop("reasoning_style", None)
+    intent = normalized_job_intent(data.kind, options, data.upload_id)
+    existing = db.scalar(select(BackgroundJob).where(BackgroundJob.session_id == session_key, BackgroundJob.idempotency_key == data.idempotency_key, BackgroundJob.project_id == project_id, BackgroundJob.kind == data.kind))
+    if existing:
+        if existing_job_matches_intent(existing, intent):
+            return job_out(existing)
+        raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
+    reused = db.scalar(select(BackgroundJob).where(BackgroundJob.session_id == session_key, BackgroundJob.idempotency_key == data.idempotency_key))
+    if reused:
+        raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
     if data.kind == "export":
         output_format = options.get("format", "jsonl")
         dataset_type = options.get("dataset_type", "sft")
@@ -1295,7 +1324,9 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
             BackgroundJob.idempotency_key == data.idempotency_key,
         ))
         if existing and existing.project_id == project_id and existing.kind == data.kind:
-            return job_out(existing)
+            if existing_job_matches_intent(existing, intent):
+                return job_out(existing)
+            raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
         if existing:
             raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
         if not upload or upload.project_id != project_id or upload.user_id != user.id or upload.session_id != session.id or upload.state != "staged":
@@ -1335,7 +1366,9 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
             BackgroundJob.idempotency_key == data.idempotency_key,
         ))
         if existing and existing.project_id == project_id and existing.kind == data.kind:
-            return job_out(existing)
+            if existing_job_matches_intent(existing, intent):
+                return job_out(existing)
+            raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
         if existing:
             raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
         raise
