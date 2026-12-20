@@ -145,3 +145,11 @@ Branch: `task/sft-save-switch`
 
 - The same Chromium/PostgreSQL test on 18fbf18 did not send a save; 71c17b5 waits for PATCH, a 503 keeps A active, and retry successfully saves before Export.
 - Ready JSONL was checked in that sidebar flow.
+
+
+## Acceptance milestone — 2026-12-20
+
+- SFT editor: tested fast session switching, delayed saves and 503 recovery, export navigation, and explicit same-browser draft recovery after the edit lock expires. Local recovery is not a server save.
+- Import reports: on Chromium with PostgreSQL and the worker, EN desktop and RU mobile imported 2 rows and downloaded all 120 safe row errors. A simulated HTTP 503 followed by Retry resumed the same receipt without another upload/enqueue. Reopening the terminal receipt did not poll it again.
+- Quality: Chromium and PostgreSQL scanned 107 records and found the expected duplicate group across pages. Unit checks cover cancellation and the response-byte budget; incomplete scans are marked as such.
+- Worker lifecycle: PostgreSQL 16.2 smoke verified active-upload retention, resumed deletion, and stable repeated cancellation; the existing separate competing-worker/crash test passed. Simultaneous cleanup and enqueue were not exercised together in the smoke.
