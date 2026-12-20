@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useState, type FormEvent } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Input';
 import { ApiError } from '@/lib/api';
 import { authApi, type SessionState } from '@/lib/auth';
 import { preferredLocale, translate, translateApiError, type Locale, type LocaleKey } from '@/lib/locale';
 import { useUiStore } from '@/lib/store';
+import { attemptLocalePreferenceSave, LocalePreferenceSaveQueue } from '@/lib/localePreference';
 import { hasActiveShareToken, isShareLoginRequired, setShareLoginRequired } from '@/lib/shareContext';
 
 type Mode = 'login' | 'register' | 'bootstrap';
@@ -13,7 +14,7 @@ const AuthUserContext = createContext<string | null>(null);
 export const useAuthUserId = () => useContext(AuthUserContext);
 const AuthSessionContext = createContext<string | null>(null);
 export const useAuthSessionId = () => useContext(AuthSessionContext);
-type AuthControls = { login: string; locale: Locale; changeLocale: (locale: Locale) => void; logout: () => Promise<void> };
+type AuthControls = { login: string; locale: Locale; changeLocale: (locale: Locale) => Promise<boolean>; logout: () => Promise<void> };
 const AuthControlsContext = createContext<AuthControls | null>(null);
 export const useAuthControls = () => useContext(AuthControlsContext);
 
@@ -24,7 +25,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<AuthFeedback | null>(null);
   const [online, setOnline] = useState(true);
   const [busy, setBusy] = useState(false);
+  const localeSaveSerial = useRef(0);
+  const localeSaveQueue = useRef(new LocalePreferenceSaveQueue());
   const [locale, setLocale] = useState<Locale>(preferredLocale);
+  const confirmedLocale = useRef(locale);
   const setTheme = useUiStore((state) => state.setTheme);
   const visibleError = error?.kind === 'api'
     ? translateApiError(locale, error.code, translate(locale, 'requestError'))
@@ -33,7 +37,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     const applyUserPreferences = (user: NonNullable<SessionState['user']>) => {
-      if (user.locale) { setLocale(user.locale); localStorage.setItem('codataforge.locale', user.locale); }
+      if (user.locale) { setLocale(user.locale); confirmedLocale.current = user.locale; localStorage.setItem('codataforge.locale', user.locale); }
       if (user.theme) {
         const resolved = user.theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : user.theme;
         setTheme(resolved);
@@ -70,17 +74,29 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('auth-login-updated', updateLogin);
   }, []);
 
-  function changeLocale(next: Locale) {
+  async function changeLocale(next: Locale): Promise<boolean> {
+    const serial = ++localeSaveSerial.current;
     setLocale(next);
     localStorage.setItem('codataforge.locale', next);
-    if (session?.authenticated) void authApi.updatePreferences({ locale: next }).catch(() => undefined);
+    if (!session?.authenticated) return true;
+    const saved = await attemptLocalePreferenceSave(() => localeSaveQueue.current.save(() => authApi.updatePreferences({ locale: next }, session.session_id)));
+    if (saved) {
+      confirmedLocale.current = next;
+      return true;
+    }
+    if (localeSaveSerial.current === serial) {
+      setLocale(confirmedLocale.current);
+      localStorage.setItem('codataforge.locale', confirmedLocale.current);
+      return false;
+    }
+    return true;
   }
 
   function acceptSession(next: SessionState) {
     setSession(next);
     setShareLoginRequired(false);
     window.dispatchEvent(new Event('auth-session-updated'));
-    if (next.user?.locale) { setLocale(next.user.locale); localStorage.setItem('codataforge.locale', next.user.locale); }
+    if (next.user?.locale) { setLocale(next.user.locale); confirmedLocale.current = next.user.locale; localStorage.setItem('codataforge.locale', next.user.locale); }
     if (next.user?.theme) {
       const theme = next.user.theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : next.user.theme;
       setTheme(theme);

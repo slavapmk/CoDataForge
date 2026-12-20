@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, UploadFile, File, Form
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Response, UploadFile, File, Form
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.encoders import jsonable_encoder
@@ -172,19 +172,14 @@ def logout(response: Response, auth=Depends(require_csrf), db: Session = Depends
 
 
 @app.get("/api/v1/auth/me", response_model=SessionOut, tags=["accounts"])
-def me(response: Response, auth=Depends(current_session)):
+def me(response: Response, csrf_cookie: str | None = Cookie(default=None, alias="csrf_token"), auth=Depends(current_session), db: Session = Depends(db_session)):
     user, row = auth
-    csrf = secrets.token_urlsafe(32)
-    from app.db import SessionLocal
-    db = SessionLocal()
-    try:
-        stored = db.get(UserSession, row.id)
-        if not stored:
-            raise HTTPException(401, detail={"code": "SESSION_EXPIRED", "message": "Session expired"})
-        stored.csrf_hash = digest(csrf)
+    if csrf_cookie and secrets.compare_digest(digest(csrf_cookie), row.csrf_hash):
+        csrf = csrf_cookie
+    else:
+        csrf = secrets.token_urlsafe(32)
+        row.csrf_hash = digest(csrf)
         db.commit()
-    finally:
-        db.close()
     response.set_cookie("csrf_token", csrf, httponly=False, secure=settings.cookie_secure, samesite="lax", max_age=settings.session_days * 86400, path="/")
     return session_payload(user, csrf, row)
 

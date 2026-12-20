@@ -1,4 +1,5 @@
 import { Languages, LogOut, UserRound } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuthControls } from '@/components/auth/AuthGate';
 import { Button } from '@/components/ui/Button';
 import {
@@ -9,11 +10,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
 import { translate } from '@/lib/locale';
+import { localeSaveFeedback } from '@/lib/localePreference';
 
 export function AuthUserMenu() {
   const account = useAuthControls();
   if (!account) return null;
   const t = (key: Parameters<typeof translate>[1]) => translate(account.locale, key);
+  const nextLocale = account.locale === 'ru' ? 'en' : 'ru';
+  async function changeLocale() {
+    const currentAccount = account;
+    if (!currentAccount || await currentAccount.changeLocale(nextLocale)) return;
+    const feedback = localeSaveFeedback(currentAccount.locale, () => { void changeLocale(); });
+    toast.error(feedback.message, {
+      action: { label: feedback.retryLabel, onClick: feedback.retry },
+    });
+  }
 
   return (
     <DropdownMenu>
@@ -24,8 +35,8 @@ export function AuthUserMenu() {
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuLabel>{account.login}</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => account.changeLocale(account.locale === 'ru' ? 'en' : 'ru')}>
-          <Languages /> {t('changeLanguage')} · {account.locale === 'ru' ? 'EN' : 'RU'}
+        <DropdownMenuItem onSelect={() => { void changeLocale(); }}>
+          <Languages /> {t('changeLanguage')} | {nextLocale.toUpperCase()}
         </DropdownMenuItem>
         <DropdownMenuItem destructive onSelect={() => void account.logout()}>
           <LogOut /> {t('signOut')}
