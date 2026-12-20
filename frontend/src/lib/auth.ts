@@ -14,8 +14,8 @@ export type AuthResult = SessionState & { csrf_token: string };
 export type AuthSessionInfo = { id: string; user_agent: string; created_at: string; last_seen_at: string; expires_at: string; current: boolean };
 
 export const authApi = {
-  register(login: string, password: string) {
-    return apiRequest<AuthResult>('/auth/register', { method: 'POST', body: { login, password } });
+  register(login: string, password: string, locale: 'en' | 'ru') {
+    return apiRequest<AuthResult>('/auth/register', { method: 'POST', body: { login, password, locale } });
   },
   login(login: string, password: string) {
     return apiRequest<AuthResult>('/auth/login', { method: 'POST', body: { login, password } });

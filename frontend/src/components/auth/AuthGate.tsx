@@ -95,7 +95,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     try {
       if (mode === 'login') acceptSession(await authApi.login(login, password));
       else if (mode === 'register') {
-        acceptSession(await authApi.register(login, password));
+        acceptSession(await authApi.register(login, password, locale));
       } else {
         const currentLogin = String(form.get('currentLogin') ?? '').trim();
         const currentPassword = String(form.get('currentPassword') ?? '');

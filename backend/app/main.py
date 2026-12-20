@@ -113,6 +113,8 @@ def register(data: Credentials, request: Request, response: Response, db: Sessio
     if not (registration.value == "true" if registration else settings.registration_enabled):
         raise HTTPException(403, detail={"code": "REGISTRATION_DISABLED", "message": "Registration is disabled"})
     user = User(login=data.login.strip(), password_hash=password_hash.hash(data.password))
+    if data.locale is not None:
+        user.locale = data.locale
     db.add(user)
     try:
         db.flush()

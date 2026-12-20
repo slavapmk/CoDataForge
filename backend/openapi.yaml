@@ -809,6 +809,7 @@ components:
       properties:
         login: {type: string, minLength: 1, maxLength: 64}
         password: {type: string, minLength: 1, maxLength: 256, format: password}
+        locale: {type: string, enum: [en, ru], description: Optional account UI language. Omitted for legacy clients, which retain the English default.}
     PasswordChange:
       type: object
       required: [current_password, new_password]

@@ -14,6 +14,7 @@ def validate_conversation_data(data: dict[str, Any]) -> dict[str, Any]:
 class Credentials(BaseModel):
     login: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
+    locale: Literal["en", "ru"] | None = None
 
 
 class BootstrapCredentials(BaseModel):
