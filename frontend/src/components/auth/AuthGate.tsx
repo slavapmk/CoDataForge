@@ -11,6 +11,8 @@ type Mode = 'login' | 'register' | 'bootstrap';
 type AuthFeedback = { kind: 'api'; code: string } | { kind: 'key'; key: LocaleKey };
 const AuthUserContext = createContext<string | null>(null);
 export const useAuthUserId = () => useContext(AuthUserContext);
+const AuthSessionContext = createContext<string | null>(null);
+export const useAuthSessionId = () => useContext(AuthSessionContext);
 type AuthControls = { login: string; locale: Locale; changeLocale: (locale: Locale) => void; logout: () => Promise<void> };
 const AuthControlsContext = createContext<AuthControls | null>(null);
 export const useAuthControls = () => useContext(AuthControlsContext);
@@ -120,7 +122,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (loading) return <div className="grid min-h-screen place-items-center text-sm text-ink-dim">{translate(locale, 'connecting')}</div>;
   if (session?.authenticated && session.user) {
     if (session.user.must_change_credentials) return <AuthCard mode="bootstrap" locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
-    return <AuthUserContext.Provider value={session.user.id}><AuthControlsContext.Provider value={{ login: session.user.login, locale, changeLocale, logout }}>{children}</AuthControlsContext.Provider></AuthUserContext.Provider>;
+    return <AuthUserContext.Provider value={session.user.id}><AuthSessionContext.Provider value={session.session_id}><AuthControlsContext.Provider value={{ login: session.user.login, locale, changeLocale, logout }}>{children}</AuthControlsContext.Provider></AuthSessionContext.Provider></AuthUserContext.Provider>;
   }
   if (hasActiveShareToken() && !isShareLoginRequired()) return <>{children}</>;
   return <AuthCard mode={mode === 'bootstrap' ? 'login' : mode} locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;

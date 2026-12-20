@@ -74,8 +74,8 @@ def error_response(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message, "details": None, "request_id": None}})
 
 
-def session_payload(user: User, csrf: str) -> dict:
-    return {"user": UserOut.model_validate(user, from_attributes=True).model_dump(), "authenticated": True, "csrf_token": csrf}
+def session_payload(user: User, csrf: str, session: UserSession) -> dict:
+    return {"user": UserOut.model_validate(user, from_attributes=True).model_dump(), "authenticated": True, "csrf_token": csrf, "session_id": session.public_id}
 
 
 def set_session_cookies(response: Response, sid: str, csrf: str) -> None:
@@ -118,14 +118,14 @@ def register(data: Credentials, request: Request, response: Response, db: Sessio
     db.add(user)
     try:
         db.flush()
-        _, sid, csrf = create_session(db, user, request)
+        row, sid, csrf = create_session(db, user, request)
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, detail={"code": "LOGIN_TAKEN", "message": "Login is already in use"})
     db.refresh(user)
     set_session_cookies(response, sid, csrf)
-    return session_payload(user, csrf)
+    return session_payload(user, csrf, row)
 
 
 @app.on_event("startup")
@@ -158,7 +158,7 @@ def login(data: Credentials, request: Request, response: Response, db: Session =
     row, sid, csrf = create_session(db, user, request)
     db.commit()
     set_session_cookies(response, sid, csrf)
-    return session_payload(user, csrf)
+    return session_payload(user, csrf, row)
 
 
 @app.post("/api/v1/auth/logout", status_code=204, tags=["accounts"])
@@ -185,12 +185,14 @@ def me(response: Response, auth=Depends(current_session)):
     finally:
         db.close()
     response.set_cookie("csrf_token", csrf, httponly=False, secure=settings.cookie_secure, samesite="lax", max_age=settings.session_days * 86400, path="/")
-    return session_payload(user, csrf)
+    return session_payload(user, csrf, row)
 
 
 @app.patch("/api/v1/auth/preferences", response_model=UserOut, tags=["accounts"])
-def update_preferences(data: PreferencesUpdate, auth=Depends(require_csrf), db: Session = Depends(db_session)):
-    user, _ = auth
+def update_preferences(data: PreferencesUpdate, expected_session: str | None = Header(default=None, alias="X-Expected-Session"), auth=Depends(require_csrf), db: Session = Depends(db_session)):
+    user, session = auth
+    if expected_session is not None and expected_session != session.public_id:
+        raise HTTPException(409, detail={"code": "SESSION_CHANGED", "message": "Session changed"})
     if data.locale is not None:
         user.locale = data.locale
     if data.theme is not None:
@@ -229,7 +231,7 @@ def change_password(data: PasswordChange, request: Request, response: Response, 
     db.execute(delete(UserSession).where(UserSession.user_id == user.id, UserSession.id != current.id))
     db.commit()
     response.set_cookie("csrf_token", csrf, httponly=False, secure=settings.cookie_secure, samesite="lax", max_age=settings.session_days * 86400, path="/")
-    return session_payload(user, csrf)
+    return session_payload(user, csrf, current)
 
 
 @app.patch("/api/v1/auth/login", response_model=SessionOut, tags=["accounts"])
@@ -247,7 +249,7 @@ def change_login(data: LoginChange, response: Response, auth=Depends(require_csr
         raise HTTPException(409, detail={"code": "LOGIN_TAKEN", "message": "Login is already in use"})
     response.set_cookie("csrf_token", csrf, httponly=False, secure=settings.cookie_secure, samesite="lax", max_age=settings.session_days * 86400, path="/")
     db.refresh(user)
-    return session_payload(user, csrf)
+    return session_payload(user, csrf, current)
 
 
 def require_admin(user: User):
@@ -460,7 +462,7 @@ def bootstrap_credentials(data: BootstrapCredentials, request: Request, response
         db.rollback()
         raise HTTPException(409, detail={"code": "LOGIN_TAKEN", "message": "Login is already in use"})
     set_session_cookies(response, new_sid, csrf)
-    return session_payload(user, csrf)
+    return session_payload(user, csrf, replacement)
 
 
 def project_role(db: Session, project: Project, user: User) -> str | None:

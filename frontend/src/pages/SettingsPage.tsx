@@ -109,7 +109,7 @@ export function SettingsPage() {
 
   function changeTheme(next: 'light' | 'dark') {
     if (next === useUiStore.getState().theme) return;
-    preference.choose(next, setTheme, (value) => authApi.updatePreferences({ theme: value }));
+    preference.choose(next, setTheme, (value, sessionId) => authApi.updatePreferences({ theme: value }, sessionId));
   }
 
   return (

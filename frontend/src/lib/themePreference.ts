@@ -1,13 +1,15 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Theme } from './theme';
 import { useUiStore } from './store';
+import { useAuthSessionId } from '@/components/auth/AuthGate';
+import { ApiError } from './api';
 
 type Choice = {
   theme: Theme;
   epoch: number;
   serial: number;
   setTheme: (theme: Theme) => void;
-  save: (theme: Theme) => Promise<unknown>;
+  save: (theme: Theme, sessionId: string) => Promise<unknown>;
   fail: () => void;
 };
 type Account = { confirmed: Theme; running: boolean; pending?: Choice };
@@ -80,13 +82,20 @@ export class ThemePreferenceCoordinator {
     account.pending = undefined;
     if (choice.epoch !== this.epoch || this.userId !== userId) return;
     account.running = true;
-    // Invoke immediately so that a later session cannot change the credentials
-    // before this request starts. Never start a superseded queued request.
+    // The server checks the captured session even if browser credentials change.
     let request: Promise<unknown>;
-    try { request = choice.save(choice.theme); } catch (error) { request = Promise.reject(error); }
+    try { request = choice.save(choice.theme, userId); } catch (error) { request = Promise.reject(error); }
     void request.then(() => {
       account.confirmed = choice.theme;
-    }, () => {
+    }, (error: unknown) => {
+      if (error instanceof ApiError && (error.code === 'SESSION_CHANGED' || error.code === 'CSRF_INVALID' || error.status === 401)) {
+        account.pending = undefined;
+        if (choice.epoch === this.epoch && this.userId === userId) {
+          this.setFailure(true);
+          choice.fail();
+        }
+        return;
+      }
       if (choice.epoch === this.epoch && this.userId === userId && choice.serial === this.serial) {
         choice.setTheme(account.confirmed);
         this.setFailure(true);
@@ -103,11 +112,13 @@ const coordinator = new ThemePreferenceCoordinator();
 
 /** Share ordering, failure state and session lifetime across all theme controls. */
 export function useThemePreference(userId: string | null, theme: Theme) {
-  useEffect(() => coordinator.mount(userId, theme), [userId]);
+  const sessionId = useAuthSessionId();
+  const key = userId ? sessionId : null;
+  useEffect(() => coordinator.mount(key, theme), [key]);
   const failed = useSyncExternalStore(coordinator.subscribe, coordinator.getFailure, coordinator.getFailure);
   return {
     failed,
     choose: (next: Theme, setTheme: Choice['setTheme'], save: Choice['save'], fail: Choice['fail'] = () => {}) =>
-      coordinator.choose(next, useUiStore.getState().theme, userId, setTheme, save, fail),
+      coordinator.choose(next, useUiStore.getState().theme, key, setTheme, save, fail),
   };
 }

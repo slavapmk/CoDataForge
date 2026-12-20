@@ -56,7 +56,7 @@ export function SiteHeader() {
   const preference = useThemePreference(userId, theme);
   const changeTheme = () => {
     const next = useUiStore.getState().theme === 'dark' ? 'light' : 'dark';
-    preference.choose(next, setTheme, (value) => authApi.updatePreferences({ theme: value }),
+    preference.choose(next, setTheme, (value, sessionId) => authApi.updatePreferences({ theme: value }, sessionId),
       () => toast.error(translate(locale, 'themeSaveFailed')));
   };
   const themeLabel = locale === 'ru'

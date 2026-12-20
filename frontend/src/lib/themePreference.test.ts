@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ThemePreferenceCoordinator } from './themePreference';
 import type { Theme } from './theme';
+import { ApiError } from './api';
 
 function deferred() {
   let resolve!: () => void;
@@ -28,11 +29,11 @@ describe('theme preference coordination', () => {
     s.save.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
     const settings = s.choose; const header = s.choose; const topBar = s.choose; const palette = s.choose;
     settings('light'); header('dark'); topBar('light'); palette('dark');
-    expect(s.save.mock.calls).toEqual([['light']]);
+    expect(s.save.mock.calls).toEqual([['light', 'user-a']]);
     first.reject(new Error('offline')); await flush();
     expect(s.theme()).toBe('dark');
     expect(s.fail).not.toHaveBeenCalled();
-    expect(s.save.mock.calls).toEqual([['light'], ['dark']]);
+    expect(s.save.mock.calls).toEqual([['light', 'user-a'], ['dark', 'user-a']]);
     last.resolve(); await flush();
     expect(s.theme()).toBe('dark');
     expect(s.coordinator.getFailure()).toBe(false);
@@ -43,7 +44,7 @@ describe('theme preference coordination', () => {
     s.save.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
     s.choose('light'); s.choose('dark'); s.choose('light');
     first.reject(new Error('offline')); await flush();
-    expect(s.save.mock.calls).toEqual([['light'], ['light']]);
+    expect(s.save.mock.calls).toEqual([['light', 'user-a'], ['light', 'user-a']]);
     expect(s.theme()).toBe('light');
     expect(s.fail).not.toHaveBeenCalled();
     last.resolve(); await flush();
@@ -57,7 +58,7 @@ describe('theme preference coordination', () => {
     s.unmount();
     const unmount = s.coordinator.mount('user-a', 'dark');
     await flush(); first.resolve(); await flush();
-    expect(s.save.mock.calls).toEqual([['light'], ['dark']]);
+    expect(s.save.mock.calls).toEqual([['light', 'user-a'], ['dark', 'user-a']]);
     unmount();
   });
 
@@ -67,7 +68,7 @@ describe('theme preference coordination', () => {
     s.choose('light'); s.choose('dark');
     expect(s.save).toHaveBeenCalledTimes(1);
     first.resolve(); await flush();
-    expect(s.save.mock.calls).toEqual([['light'], ['dark']]);
+    expect(s.save.mock.calls).toEqual([['light', 'user-a'], ['dark', 'user-a']]);
     last.reject(new Error('offline')); await flush();
     expect(s.theme()).toBe('light');
     expect(s.fail).toHaveBeenCalledTimes(1);
@@ -84,10 +85,46 @@ describe('theme preference coordination', () => {
     const unmountB = s.coordinator.mount('user-b', 'light');
     s.coordinator.choose('dark', 'light', 'user-b', s.set, s.save, s.fail);
     old.reject(new Error('offline')); await flush();
-    expect(s.save.mock.calls).toEqual([['light'], ['dark']]);
+    expect(s.save.mock.calls).toEqual([['light', 'user-a'], ['dark', 'user-b']]);
     expect(s.theme()).toBe('dark');
     expect(s.fail).not.toHaveBeenCalled();
     unmountB();
+  });
+
+  it('clears queued choices when the same account receives a new session', async () => {
+    const s = setup('session-one'); const old = deferred();
+    s.save.mockReturnValueOnce(old.promise);
+    s.choose('light'); s.choose('dark');
+    const unmountNew = s.coordinator.mount('session-two', 'light');
+    s.coordinator.choose('dark', 'light', 'session-two', s.set, s.save, s.fail);
+    old.reject(new Error('offline')); await flush();
+    expect(s.save.mock.calls).toEqual([['light', 'session-one'], ['dark', 'session-two']]);
+    expect(s.theme()).toBe('dark');
+    expect(s.fail).not.toHaveBeenCalled();
+    unmountNew(); s.unmount();
+  });
+
+  it('drops pending choices on a session precondition failure without an old rollback', async () => {
+    const s = setup(); const first = deferred();
+    s.save.mockReturnValueOnce(first.promise);
+    s.choose('light'); s.choose('dark');
+    first.reject(new ApiError(409, { error: { code: 'SESSION_CHANGED' } }, 'changed'));
+    await flush();
+    expect(s.save.mock.calls).toEqual([['light', 'user-a']]);
+    expect(s.theme()).toBe('dark');
+    expect(s.fail).toHaveBeenCalledTimes(1);
+    expect(s.coordinator.getFailure()).toBe(true);
+  });
+
+  it('drops pending choices on CSRF rotation without an old rollback', async () => {
+    const s = setup(); const first = deferred();
+    s.save.mockReturnValueOnce(first.promise);
+    s.choose('light'); s.choose('dark');
+    first.reject(new ApiError(403, { error: { code: 'CSRF_INVALID' } }, 'changed'));
+    await flush();
+    expect(s.save).toHaveBeenCalledTimes(1);
+    expect(s.theme()).toBe('dark');
+    expect(s.fail).toHaveBeenCalledTimes(1);
   });
 
   it('keeps guest choices local', () => {

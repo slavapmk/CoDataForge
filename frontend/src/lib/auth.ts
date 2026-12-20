@@ -9,7 +9,7 @@ export type User = {
   theme?: 'light' | 'dark' | 'system';
 };
 
-export type SessionState = { user: User | null; authenticated: boolean };
+export type SessionState = { user: User | null; authenticated: boolean; session_id: string };
 export type AuthResult = SessionState & { csrf_token: string };
 export type AuthSessionInfo = { id: string; user_agent: string; created_at: string; last_seen_at: string; expires_at: string; current: boolean };
 
@@ -32,8 +32,8 @@ export const authApi = {
       body: { current_login: currentLogin, current_password: currentPassword, login, password },
     });
   },
-  updatePreferences(preferences: { locale?: 'en' | 'ru'; theme?: 'light' | 'dark' | 'system' }) {
-    return apiRequest<User>('/auth/preferences', { method: 'PATCH', body: preferences });
+  updatePreferences(preferences: { locale?: 'en' | 'ru'; theme?: 'light' | 'dark' | 'system' }, expectedSession?: string) {
+    return apiRequest<User>('/auth/preferences', { method: 'PATCH', body: preferences, headers: expectedSession ? { 'X-Expected-Session': expectedSession } : undefined });
   },
   sessions() { return apiRequest<AuthSessionInfo[]>('/auth/sessions'); },
   revokeSession(id: string) { return apiRequest<void>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }); },

@@ -42,6 +42,7 @@ class SessionOut(BaseModel):
     user: UserOut
     authenticated: bool = True
     csrf_token: str | None = None
+    session_id: str
 
 
 class ProjectCreate(BaseModel):
