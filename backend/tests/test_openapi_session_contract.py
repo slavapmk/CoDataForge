@@ -1,4 +1,7 @@
 import unittest
+from pathlib import Path
+
+import yaml
 
 from app.main import app
 
@@ -25,3 +28,14 @@ class SessionOpenApiContractTest(unittest.TestCase):
             with self.subTest(path=path, method=method):
                 response = schema["paths"][path][method]["responses"][status]
                 self.assertEqual(response["content"]["application/json"]["schema"]["$ref"], "#/components/schemas/SessionOut")
+
+    def test_generated_job_warning_contract_matches_public_warning_fields(self):
+        schema = app.openapi()
+        warning = schema["components"]["schemas"]["JobWarning"]["properties"]
+        self.assertTrue({"code", "detail", "detail_en", "detail_ru", "affected_count", "sample_ids"}.issubset(warning))
+        array_schema = next(schema for schema in warning["sample_ids"]["anyOf"] if schema.get("type") == "array")
+        self.assertEqual(array_schema["maxItems"], 5)
+        static = yaml.safe_load(Path(__file__).parents[1].joinpath("openapi.yaml").read_text(encoding="utf-8"))
+        static_warning = static["components"]["schemas"]["Job"]["properties"]["report"]["properties"]["warnings"]["items"]["properties"]
+        self.assertEqual(set(static_warning), set(warning))
+        self.assertEqual(static_warning["sample_ids"]["maxItems"], array_schema["maxItems"])

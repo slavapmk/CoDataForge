@@ -2,7 +2,10 @@ import json
 import tempfile
 import unittest
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from app.main import job_out
 
 from app import exporters
 
@@ -215,6 +218,21 @@ class ServerExportFormatTests(unittest.TestCase):
         self.assertEqual(warning["sample_ids"], ["conversation-visible-17"])
         report_warning = next(item for item in json.loads(files["losses.json"])["warnings"] if item["code"] == warning["code"])
         self.assertEqual(report_warning, warning)
+
+    def test_normal_export_warnings_are_whitelisted_into_job_report_contract(self):
+        source = {**examples()["kto"], "id": "visible-row-1"}
+        source.pop("label")
+        _, warnings, files = self.export("trl", "kto", [source])
+        archive_warning = next(item for item in json.loads(files["losses.json"])["warnings"] if item["code"] == "KTO_LABEL_MISSING_SKIPPED")
+        now = datetime.now(timezone.utc)
+        row = SimpleNamespace(id="job-1", project_id="project-1", kind="export", state="succeeded", progress=100,
+                              report={"warnings": [warnings[0] | {"internal_secret": "must not escape"}]}, error_code=None,
+                              created_at=now, updated_at=now, finished_at=now)
+        report = job_out(row).report
+        self.assertEqual(report.warnings[0].model_dump(exclude_none=True), archive_warning)
+        self.assertEqual(report.warnings[0].sample_ids, ["visible-row-1"])
+        self.assertEqual(set(report.warnings[0].model_dump()), {"code", "detail", "detail_en", "detail_ru", "affected_count", "sample_ids"})
+        self.assertNotIn("internal_secret", report.warnings[0].model_dump())
 
     def test_alpaca_dpo_uses_chosen_after_assistant_turn_in_prompt(self):
         source = {"type": "dpo", "messages": [message("user", "Question"), message("assistant", "Earlier context")], "chosen": [message("assistant", "Preferred")], "rejected": [message("assistant", "Rejected")]}

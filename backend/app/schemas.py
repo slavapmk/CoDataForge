@@ -253,6 +253,10 @@ class ExportJobOptions(BaseModel):
 class JobWarning(BaseModel):
     code: str
     detail: str
+    detail_en: str | None = None
+    detail_ru: str | None = None
+    affected_count: int | None = Field(default=None, ge=0)
+    sample_ids: list[str] | None = Field(default=None, max_length=5)
 
 
 class JobInlineError(BaseModel):
