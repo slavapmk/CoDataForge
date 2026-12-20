@@ -12,7 +12,7 @@ from app.db import SessionLocal, engine
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, Project, ProjectMember, ProjectShare, UserSession, User
 from app.exporters import write_bundle, validate as validate_export_format
 from app.schemas import validate_conversation_data
-from app.import_errors import public_import_error
+from app.import_errors import internal_import_error
 
 
 def output_root() -> Path:
@@ -198,7 +198,7 @@ def process_import(job_id: str, project_id: str, user_id: str, session_id: str, 
                     imported += 1
                 except Exception as exc:
                     db.rollback()
-                    error = public_import_error(line_no, exc.code if isinstance(exc, ImportRecordError) else "IMPORT_ERROR")
+                    error = internal_import_error(line_no, exc.code if isinstance(exc, ImportRecordError) else "IMPORT_ERROR")
                     previous_error = db.get(JobReportError, (job_id, line_no))
                     if previous_error is None:
                         db.add(JobReportError(job_id=job_id, row_number=line_no, code=error["code"], message=error["message"]))

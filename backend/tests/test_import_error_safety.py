@@ -41,6 +41,42 @@ class ImportErrorSafetyTests(unittest.TestCase):
         self.assertEqual([(e.row_number, e.code, e.message) for e in persisted], [(e["row"], e["code"], e["message"]) for e in job.report["errors"]])
         self.assertNotIn("fixed synthetic internal message", str(job.report))
 
+    def test_public_codes_and_messages_on_all_surfaces(self):
+        cases = [
+            ("INVALID_JSON", "The row is not valid JSON."),
+            ("INVALID_STRUCTURE", "Expected an object with a messages array containing objects."),
+            ("INVALID_RECORD", "The row could not be imported."),
+            ("UNKNOWN", "The row could not be imported."),
+        ]
+        now = datetime.now(timezone.utc)
+        records = [{"row": n, "code": code, "message": "untrusted"} for n, (code, _) in enumerate(cases, 1)]
+        expected = [{"row": n, "code": "INVALID_RECORD", "message": message} for n, (_, message) in enumerate(cases, 1)]
+        job = SimpleNamespace(id="job", project_id="project", kind="import", state="succeeded", progress=100, report={"imported": 0, "error_count": len(records), "errors": records}, error_code=None, created_at=now, updated_at=now, finished_at=now)
+        self.assertEqual([item.model_dump() for item in main.job_out(job).report.errors], expected)
+        db = MagicMock()
+        db.get.return_value = job
+        db.query.return_value.filter.return_value.count.return_value = len(records)
+        db.scalars.return_value.all.return_value = [SimpleNamespace(row_number=r["row"], code=r["code"], message=r["message"]) for r in records]
+        db.__enter__.return_value = db
+        with patch.object(main, "require_job_access"), patch.object(main, "SessionLocal", return_value=db):
+            page = main.get_job_report("job", cursor=0, limit=50, share_token=None, auth=None, db=db)
+            response = main.download_job_report("job", share_token=None, auth=None, db=db)
+            async def read():
+                chunks = [chunk async for chunk in response.body_iterator]
+                return b"".join(chunk if isinstance(chunk, bytes) else chunk.encode() for chunk in chunks)
+            download = json.loads(asyncio.run(read()))
+        self.assertEqual(page.errors, expected)
+        self.assertEqual(download["errors"], expected)
+
+    def test_job_error_code_contract(self):
+        now = datetime.now(timezone.utc)
+        job = SimpleNamespace(id="job", project_id="project", kind="import", state="failed", progress=0, report={}, error_code=None, created_at=now, updated_at=now, finished_at=now)
+        for value, expected in [(None, None), ("ACCESS_REVOKED", "ACCESS_REVOKED"), ("JOB_FAILED", "JOB_FAILED"), ("legacy", "JOB_FAILED")]:
+            job.error_code = value
+            self.assertEqual(main.job_out(job).error_code, expected)
+        job.kind = "export"
+        self.assertEqual(main.job_out(job).error_code, "legacy")
+
     def test_all_report_surfaces_reconstruct_legacy_messages(self):
         legacy = {"row": 8, "code": "INVALID_RECORD", "message": "fixed synthetic internal message"}
         expected = public_import_error(8, "INVALID_RECORD")
@@ -69,4 +105,3 @@ class ImportErrorSafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

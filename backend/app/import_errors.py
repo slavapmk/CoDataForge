@@ -8,7 +8,13 @@ MESSAGES = {
 }
 
 
-def public_import_error(row, code):
+def internal_import_error(row, code):
     # Stored message text and unrecognized legacy codes are not trusted.
     safe_code = code if isinstance(code, str) and code in MESSAGES else "IMPORT_ERROR"
     return {"row": row, "code": safe_code, "message": MESSAGES[safe_code]}
+
+
+def public_import_error(row, code):
+    error = internal_import_error(row, code)
+    error["code"] = "INVALID_RECORD"
+    return error
