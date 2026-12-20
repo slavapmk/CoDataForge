@@ -497,7 +497,7 @@ def resolve_share(db: Session, project_id: str, token: str | None) -> ProjectSha
 
 
 def project_result(project: Project, role: str) -> ProjectOut:
-    return ProjectOut(id=project.id, name=project.name, description=project.description, dataset_type=project.dataset_type, target_model_id=project.target_model_id, owner_id=project.owner_id, created_at=project.created_at.isoformat(), updated_at=project.updated_at.isoformat(), my_role=role, version=project.version)
+    return ProjectOut(id=project.id, name=project.name, description=project.description, dataset_type=project.dataset_type, target_model_id=project.target_model_id, authoring_presets=getattr(project, "authoring_presets", None) or {}, owner_id=project.owner_id, created_at=project.created_at.isoformat(), updated_at=project.updated_at.isoformat(), my_role=role, version=project.version)
 
 
 def conversation_preview(data: dict) -> str:
@@ -568,6 +568,8 @@ def update_project(project_id: str, data: ProjectPatch, if_match: str = Header(a
         values["dataset_type"] = data.dataset_type
     if data.target_model_id is not None:
         values["target_model_id"] = data.target_model_id
+    if data.authoring_presets is not None:
+        values["authoring_presets"] = data.authoring_presets.model_dump(mode="json")
     result = db.execute(update(Project).where(Project.id == project_id, Project.version == project.version, Project.deleted_at.is_(None)).values(**values))
     if result.rowcount != 1:
         db.rollback()

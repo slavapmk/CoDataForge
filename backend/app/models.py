@@ -51,6 +51,7 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     dataset_type: Mapped[str] = mapped_column(String(16), default="sft")
     target_model_id: Mapped[str] = mapped_column(String(256), default="")
+    authoring_presets: Mapped[dict] = mapped_column(JSON, default=dict)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

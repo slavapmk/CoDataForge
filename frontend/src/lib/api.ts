@@ -136,11 +136,19 @@ export type ProjectSummary = {
   description: string;
   dataset_type: 'sft' | 'dpo' | 'kto' | 'rl';
   target_model_id: string;
+    authoring_presets?: AuthoringPresets;
   owner_id: string | null;
   created_at: string;
   updated_at: string;
   my_role: 'owner' | 'co_owner' | 'editor' | 'reader';
   version: number;
+};
+
+export type AuthoringPresets = {
+  system_prompts: Array<{ id: string; name: string; content: string }>;
+  tool_sets: Array<{ id: string; name: string; tools: Array<{ name: string; description?: string; parameters: Record<string, unknown> }> }>;
+  default_system_prompt_id?: string | null;
+  default_tool_set_id?: string | null;
 };
 
 export type ConversationStatus = 'draft' | 'review' | 'ready';
@@ -242,7 +250,7 @@ export const projectsApi = {
   create(input: { name: string; description: string; dataset_type: ProjectSummary['dataset_type']; target_model_id: string }) {
     return apiRequest<ProjectSummary>('/projects', { method: 'POST', body: input });
   },
-  update(id: string, patch: { name?: string; description?: string; dataset_type?: ProjectSummary['dataset_type']; target_model_id?: string }, version?: number) {
+    update(id: string, patch: { name?: string; description?: string; dataset_type?: ProjectSummary['dataset_type']; target_model_id?: string; authoring_presets?: AuthoringPresets }, version?: number) {
     return apiRequest<ProjectSummary>(`/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch, version });
   },
   delete(id: string, version?: number) {

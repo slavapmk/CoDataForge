@@ -686,6 +686,7 @@ components:
         description: {type: string}
         dataset_type: {type: string, enum: [sft, dpo, kto, rl]}
         target_model_id: {type: string}
+        authoring_presets: {type: object, additionalProperties: true, description: Project-owned system prompt templates and named tool sets used for new conversations}
         owner_id: {type: [string, 'null'], format: uuid}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -698,6 +699,7 @@ components:
         description: {type: string, maxLength: 10000}
         dataset_type: {type: string, enum: [sft, dpo, kto, rl]}
         target_model_id: {type: string, maxLength: 256}
+        authoring_presets: {type: object, additionalProperties: true, description: Project-owned system prompt templates and named tool sets used for new conversations}
     ConversationCreate:
       type: object
       properties:

@@ -2,6 +2,69 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator
 from typing import Any, Literal
 
 
+class SystemPromptTemplate(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    content: str = Field(max_length=20000)
+    model_config = ConfigDict(extra="forbid")
+
+
+class ProjectToolDefinition(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=4000)
+    parameters: dict[str, Any]
+    model_config = ConfigDict(extra="forbid")
+
+
+class ProjectToolSet(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    tools: list[ProjectToolDefinition] = Field(max_length=128)
+    model_config = ConfigDict(extra="forbid")
+
+
+class AuthoringPresets(BaseModel):
+    system_prompts: list[SystemPromptTemplate] = Field(default_factory=list, max_length=200)
+    tool_sets: list[ProjectToolSet] = Field(default_factory=list, max_length=100)
+    default_system_prompt_id: str | None = Field(default=None, max_length=80)
+    default_tool_set_id: str | None = Field(default=None, max_length=80)
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("system_prompts")
+    @classmethod
+    def unique_prompt_ids(cls, items):
+        if len({item.id for item in items}) != len(items):
+            raise ValueError("System prompt template ids must be unique")
+        return items
+
+    @field_validator("tool_sets")
+    @classmethod
+    def unique_tool_set_ids_and_names(cls, items):
+        if len({item.id for item in items}) != len(items):
+            raise ValueError("Tool set ids must be unique")
+        for item in items:
+            names = [tool.name for tool in item.tools]
+            if len(set(names)) != len(names):
+                raise ValueError("Tool names must be unique within each tool set")
+        return items
+
+    @field_validator("default_system_prompt_id")
+    @classmethod
+    def valid_default_prompt(cls, value, info):
+        items = info.data.get("system_prompts", [])
+        if value is not None and value not in {item.id for item in items}:
+            raise ValueError("Default system prompt must reference an existing template")
+        return value
+
+    @field_validator("default_tool_set_id")
+    @classmethod
+    def valid_default_tool_set(cls, value, info):
+        items = info.data.get("tool_sets", [])
+        if value is not None and value not in {item.id for item in items}:
+            raise ValueError("Default tool set must reference an existing set")
+        return value
+
+
 def validate_conversation_data(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Expected conversation object")
@@ -78,6 +141,7 @@ class ProjectPatch(BaseModel):
     description: str | None = Field(default=None, max_length=10000)
     dataset_type: str | None = Field(default=None, pattern="^(sft|dpo|kto|rl)$")
     target_model_id: str | None = Field(default=None, max_length=256)
+    authoring_presets: AuthoringPresets | None = None
 
 
 class ProjectOut(BaseModel):
@@ -87,6 +151,7 @@ class ProjectOut(BaseModel):
     description: str
     dataset_type: str
     target_model_id: str
+    authoring_presets: AuthoringPresets = Field(default_factory=AuthoringPresets)
     owner_id: str | None
     created_at: str
     updated_at: str

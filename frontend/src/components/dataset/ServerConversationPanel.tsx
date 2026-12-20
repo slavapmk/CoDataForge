@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import type { Message } from '@/engine/types';
+import type { Message, ToolDefinition } from '@/engine/types';
 import { ApiError, apiErrorText, conversationsApi, type ConversationHistoryEntry, type ConversationStatus, type ServerConversation } from '@/lib/api';
 import { preferredLocale, translate, type LocaleKey } from '@/lib/locale';
 import { Button } from '@/components/ui/Button';
@@ -29,6 +29,8 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   const [history, setHistory] = useState<ConversationHistoryEntry<CanonicalData>[] | null>(null);
   const [toolCallDrafts, setToolCallDrafts] = useState<Record<number, string>>({});
   const invalidToolCallDrafts = useRef(new Set<number>());
+  const [toolsJsonDraft, setToolsJsonDraft] = useState<string | null>(null);
+  const [invalidToolsJson, setInvalidToolsJson] = useState(false);
   const [restoringVersion, setRestoringVersion] = useState(false);
   const idleDialogRef = useRef<HTMLDivElement | null>(null);
   const [idlePrompt, setIdlePrompt] = useState(false);
@@ -81,6 +83,10 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
 
   function toolCallJsonError() {
     return locale === 'ru' ? 'Исправьте JSON для вызовов инструментов перед сохранением.' : 'Fix the tool call JSON before saving.';
+  }
+
+  function toolsJsonError() {
+    return locale === 'ru' ? 'Исправьте JSON доступных инструментов перед сохранением.' : 'Fix the available tools JSON before saving.';
   }
 
   function fingerprint(snapshot: { data: CanonicalData; status: ConversationStatus }) {
@@ -203,8 +209,8 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   const persist = useCallback((snapshot: { data: CanonicalData; status: ConversationStatus }): Promise<void> => {
     const token = latest.current.token;
     if (!token || leaseState !== 'held') return Promise.resolve();
-    if (invalidToolCallDrafts.current.size > 0) {
-      setSaveState('error'); setError({ reason: new Error(toolCallJsonError()), fallbackKey: 'saveFailedCopyDraft' });
+      if (invalidToolCallDrafts.current.size > 0 || invalidToolsJson) {
+        setSaveState('error'); setError({ reason: new Error(invalidToolsJson ? toolsJsonError() : toolCallJsonError()), fallbackKey: 'saveFailedCopyDraft' });
       return Promise.resolve();
     }
     setSaveState('pending');
@@ -442,6 +448,18 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     }
   }
 
+  function changeToolsJson(text: string) {
+    setToolsJsonDraft(text);
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (!Array.isArray(parsed) || parsed.some((tool) => !tool || typeof tool.name !== 'string' || !tool.name.trim() || !tool.parameters || typeof tool.parameters !== 'object' || Array.isArray(tool.parameters))) throw new Error('invalid tool schema');
+      const names = parsed.map((tool) => tool.name as string);
+      if (new Set(names).size !== names.length) throw new Error('duplicate tool name');
+      setData((current) => ({ ...current, tools: structuredClone(parsed as ToolDefinition[]) }));
+      setToolsJsonDraft(null); setInvalidToolsJson(false);
+    } catch { setInvalidToolsJson(true); }
+  }
+
   const systemIndex = data.messages.findIndex((message) => message.role === 'system');
   const updateSystemPrompt = (content: string) => setData((current) => {
     const index = current.messages.findIndex((message) => message.role === 'system');
@@ -452,8 +470,8 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
 
   async function close(targetId: string | null = null, allowUnsaved = false) {
     if (closingRef.current) return;
-    if (invalidToolCallDrafts.current.size > 0) {
-      setSaveState('error'); setError({ reason: new Error(toolCallJsonError()), fallbackKey: 'saveFailedCopyDraft' });
+    if (invalidToolCallDrafts.current.size > 0 || invalidToolsJson) {
+      setSaveState('error'); setError({ reason: new Error(invalidToolsJson ? toolsJsonError() : toolCallJsonError()), fallbackKey: 'saveFailedCopyDraft' });
       hasRequestedTarget.current = false; requestedTarget.current = null; onLeaveCancelled?.();
       return;
     }
@@ -542,14 +560,14 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   }
 
   async function restoreVersion(entry: ConversationHistoryEntry<CanonicalData>) {
-    if (!leaseToken || leaseState !== 'held' || status !== 'draft' || saveState !== 'saved' || restoringVersion || invalidToolCallDrafts.current.size > 0 || fingerprint({ data: latest.current.data, status: latest.current.status }) !== fingerprint(baseline.current)) return;
+    if (!leaseToken || leaseState !== 'held' || status !== 'draft' || saveState !== 'saved' || restoringVersion || invalidToolCallDrafts.current.size > 0 || invalidToolsJson || fingerprint({ data: latest.current.data, status: latest.current.status }) !== fingerprint(baseline.current)) return;
     if (!window.confirm(t('historyRestoreConfirm'))) return;
     setRestoringVersion(true);
     try {
       const restored = await conversationsApi.restore(projectId, conversation.id, { version: entry.version, lease_token: leaseToken, expected_version: version });
       const restoredData = restored.data as CanonicalData;
       latest.current = { data: structuredClone(restoredData), status: restored.status, version: restored.version, token: restored.lease_token ?? leaseToken };
-      setToolCallDrafts({}); invalidToolCallDrafts.current.clear();
+      setToolCallDrafts({}); invalidToolCallDrafts.current.clear(); setToolsJsonDraft(null); setInvalidToolsJson(false);
       setData(structuredClone(restoredData)); setStatus(restored.status); setVersion(restored.version); setLeaseToken(restored.lease_token ?? leaseToken);
       baseline.current = { data: structuredClone(restoredData), status: restored.status }; checkpointFingerprint.current = fingerprint({ data: restoredData, status: restored.status }); setSaveState('saved'); setError(null); onSaved(restored as ServerConversation<CanonicalData>);
       await loadHistory();
@@ -559,19 +577,22 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
 
   const statusEditable = canEdit && leaseState === 'held' && !idlePrompt && !idleChoice && !closing;
   const editable = statusEditable && status === 'draft' && !restoringVersion;
+  const toolsSection = <section className="rounded border border-hairline bg-surface-2 p-3"><label htmlFor="available-tools" className="mb-1 block text-xs font-semibold uppercase text-ink-dim">{locale === 'ru' ? 'Доступные инструменты' : 'Available tools'}</label><p className="mb-2 text-xs text-ink-faint">{locale === 'ru' ? 'Локальная копия набора этого диалога. Изменения шаблона проекта её не затрагивают.' : 'Conversation-local copy. Project preset changes do not affect it.'}</p><Textarea id="available-tools" className="min-h-28 font-mono text-xs" value={toolsJsonDraft ?? JSON.stringify(data.tools ?? [], null, 2)} disabled={!editable} aria-invalid={invalidToolsJson} onChange={(event) => changeToolsJson(event.target.value)} />{invalidToolsJson && <span role="alert" className="mt-1 block text-xs text-danger">{toolsJsonError()}</span>}</section>;
   return <aside ref={panelRef} onPointerDown={noteUserActivity} onKeyDown={handlePanelKeyDown} onInput={noteUserActivity} role={isMobile ? 'dialog' : undefined} aria-modal={isMobile ? true : undefined} tabIndex={isMobile ? -1 : undefined} className="relative w-[min(45vw,620px)] shrink-0 overflow-auto border-l border-hairline bg-surface p-4 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:top-[72px] max-md:z-20 max-md:w-auto max-md:shadow-xl" aria-label={t('conversationEditor')}>
-    <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-semibold">{t('conversationEditor')}</h2><p className="text-xs text-ink-faint">v{version} · {leaseState === 'held' ? t('editLock') : leaseState === 'busy' ? t('leaseBusy') : leaseState === 'acquiring' ? t('leaseAcquiring') : t('leaseLost')}</p></div><div className="flex items-center gap-2"><select className="h-8 rounded border border-hairline bg-surface-2 px-2 text-xs" value={status} onChange={(event) => setStatus(event.target.value as ConversationStatus)} disabled={!statusEditable} aria-label={t('conversations')}>{(['draft', 'review', 'ready'] as const).map((value) => <option key={value} value={value}>{t(value)}</option>)}</select><Button data-editor-close={isMobile ? '' : undefined} size="xs" onClick={() => void close()} disabled={closing || idlePrompt || Boolean(idleChoice)}>{closing ? t('saving') : t('close')}</Button></div></header>
+    <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-semibold">{t('conversationEditor')}</h2><p className="text-xs text-ink-faint">v{version} · {leaseState === 'held' ? t('editLock') : leaseState === 'busy' ? t('leaseBusy') : leaseState === 'acquiring' ? t('leaseAcquiring') : t('leaseLost')}</p></div><div className="flex items-center gap-2"><select className="h-8 rounded border border-hairline bg-surface-2 px-2 text-xs" value={status} onChange={(event) => setStatus(event.target.value as ConversationStatus)} disabled={!statusEditable || invalidToolsJson || invalidToolCallDrafts.current.size > 0} aria-label={t('conversations')}>{(['draft', 'review', 'ready'] as const).map((value) => <option key={value} value={value}>{t(value)}</option>)}</select><Button data-editor-close={isMobile ? '' : undefined} size="xs" onClick={() => void close()} disabled={closing || idlePrompt || Boolean(idleChoice)}>{closing ? t('saving') : t('close')}</Button></div></header>
     <p className="mb-3 text-xs text-ink-dim" role="status">{saveState === 'saved' ? t('saved') : saveState === 'pending' ? t('unsaved') : saveState === 'saving' ? t('saving') : (locale === 'ru' ? 'Ошибка сохранения' : 'Save failed')}</p>
     {snapshotConflict && <div role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{locale === 'ru' ? 'Версия разговора изменилась. Редактирование остановлено; скопируйте доступный черновик, закройте панель и откройте её снова для загрузки актуальной версии.' : 'The conversation version changed. Editing has stopped; copy any available draft, close the panel and reopen it to load the current version.'}</div>}
     {error !== null && <div role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{apiErrorText(error.reason, locale, error.fallbackKey)}{saveState === 'error' && <p className="mt-1">{t('saveFailedCopyDraft')}</p>}</div>}
     {recoveryDraft && <div className="mb-3 rounded border border-hairline bg-surface-2 p-2 text-sm"><p>{locale === 'ru' ? 'Найден локальный черновик. Он не применяется автоматически.' : 'A saved local draft is available. It is not applied automatically.'}</p>{leaseState === 'busy' && <p className="mt-1 text-xs text-ink-dim">{t('leaseRetryHelp')}</p>}<div className="mt-2 flex flex-wrap gap-2"><Button size="xs" onClick={restoreDraft} disabled={recoveryDraft.version !== version || leaseState !== 'held'}>{t('restoreDraft')}</Button><Button size="xs" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(recoveryDraft.data, null, 2))}>{t('copyDraft')}</Button>{leaseState === 'busy' && <Button size="xs" variant="outline" onClick={() => void retryEditLock()}>{t('retryEditLock')}</Button>}</div></div>}
     <div className="space-y-3">
+
       {data.type === 'sft' ? <>
       <section className="rounded border border-hairline bg-surface-2 p-3"><label htmlFor="system-prompt" className="mb-1 block text-xs font-semibold uppercase text-ink-dim">{t('systemPrompt')}</label><Textarea id="system-prompt" value={systemIndex >= 0 ? data.messages[systemIndex].content : ''} disabled={!editable} onChange={(event) => updateSystemPrompt(event.target.value)} placeholder={t('optionalSystemPrompt')} /></section>
+      {toolsSection}
       {data.messages.map((message, index) => <section key={index} className="rounded border border-hairline bg-surface-2 p-3"><div className="mb-2 flex items-center gap-2"><label className="text-xs font-semibold uppercase text-ink-dim" htmlFor={`role-${index}`}>{t('role')}</label><select id={`role-${index}`} className="h-7 rounded border border-hairline bg-surface px-2 text-xs" value={message.role} disabled={!editable} onChange={(event) => changeMessage(index, { role: event.target.value as Message['role'] })}>{['system','developer','user','assistant','tool'].map((role) => <option key={role}>{role}</option>)}</select><Button size="xs" variant="ghost" disabled={!editable} onClick={() => setData((current) => ({ ...current, messages: current.messages.filter((_, i) => i !== index) }))}>{t('removeMessage')}</Button></div><Textarea value={message.content} onChange={(event) => changeMessage(index, { content: event.target.value })} disabled={!editable} aria-label={locale === 'ru' ? `Текст сообщения: ${message.role}` : `${message.role} message content`} className="min-h-24" />
         <details className="mt-2"><summary className="cursor-pointer text-xs text-ink-dim">{t('additionalFields')}</summary><div className="mt-2 space-y-2">{(message.role === 'assistant' || message.role === 'tool') && <label className="block text-xs text-ink-dim">{t('messageName')}<input className="mt-1 h-8 w-full rounded border border-hairline bg-surface px-2 text-xs" value={message.name ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { name: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="block text-xs text-ink-dim">{t('reasoning')}<Textarea className="mt-1 min-h-16" value={message.reasoning ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { reasoning: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="block text-xs text-ink-dim">{t('toolCallsJson')}<Textarea className="mt-1 min-h-20 font-mono text-xs" value={toolCallDrafts[index] ?? JSON.stringify(message.toolCalls ?? [], null, 2)} disabled={!editable} aria-invalid={invalidToolCallDrafts.current.has(index)} onChange={(event) => changeToolCallsJson(index, event.target.value)} />{invalidToolCallDrafts.current.has(index) && <span role="alert" className="mt-1 block text-danger">{toolCallJsonError()}</span>}</label>}{message.role === 'tool' && <label className="block text-xs text-ink-dim">{t('toolCallId')}<input className="mt-1 h-8 w-full rounded border border-hairline bg-surface px-2 text-xs" value={message.toolCallId ?? ''} disabled={!editable} onChange={(event) => changeMessage(index, { toolCallId: event.target.value || undefined })} /></label>}{message.role === 'assistant' && <label className="flex items-center gap-2 text-xs text-ink-dim">{t('trainingWeight')}<select className="h-7 rounded border border-hairline bg-surface px-2" value={message.weight ?? 1} disabled={!editable} onChange={(event) => changeMessage(index, { weight: Number(event.target.value) as 0 | 1 })}><option value={1}>1</option><option value={0}>0</option></select></label>}</div></details></section>)}
       <Button variant="outline" disabled={!editable} onClick={() => setData((current) => ({ ...current, messages: [...current.messages, { role: current.messages.length ? 'assistant' : 'user', content: '' }] }))}>{t('addMessage')}</Button>
-      </> : <PreferenceAuthoring data={data as PreferenceData} editable={editable} locale={locale} onChange={(next) => setData(next as CanonicalData)} />}
+      </> : <>{toolsSection}<PreferenceAuthoring data={data as PreferenceData} editable={editable} locale={locale} onChange={(next) => setData(next as CanonicalData)} /></>}
       {canEdit && <section className="rounded border border-hairline bg-surface-2 p-3"><div className="flex items-center justify-between gap-2"><h3 className="text-xs font-semibold text-ink">{t('history')}</h3><Button size="xs" variant="outline" onClick={() => void loadHistory()}>{t('loadHistory')}</Button></div>{status !== 'draft' && <p className="mt-2 text-xs text-ink-dim">{t('historyRestoreHelp')}</p>}{history && <ul className="mt-2 space-y-2">{history.map((entry) => <li key={entry.version} className="flex flex-wrap items-center justify-between gap-2 rounded border border-hairline bg-surface p-2 text-xs"><span>v{entry.version} · {t(entry.status)} · {entry.author_label} · {new Date(entry.created_at).toLocaleString(locale)}</span><Button size="xs" disabled={!editable || saveState !== 'saved' || restoringVersion || fingerprint({ data, status }) !== fingerprint(baseline.current)} onClick={() => void restoreVersion(entry)}>{t('restoreVersion')}</Button></li>)}</ul>}</section>}
     </div>
     {(idlePrompt || idleChoice) && <div className="absolute inset-0 z-20 flex items-center justify-center bg-surface/95 p-5" role="dialog" aria-modal="true" aria-busy={reacquiring} aria-labelledby="idle-title" ref={idleDialogRef}><section className="w-full max-w-sm rounded-lg border border-hairline bg-surface p-4 shadow-lg"><h3 id="idle-title" className="text-base font-semibold">{idleChoice === 'busy' ? t('idleBusyTitle') : idleChoice === 'forbidden' ? t('idleForbiddenTitle') : t('idlePromptTitle')}</h3><p className="mt-2 text-sm text-ink-dim">{idleChoice === 'busy' ? t('idleBusyBody') : idleChoice === 'forbidden' ? t('idleForbiddenBody') : t('idlePromptBody')}</p>{draftVersionChanged && <><p className="mt-2 text-sm text-warning">{t('draftVersionChanged')}</p>{recoveryDraft && <details className="mt-2 text-sm"><summary className="cursor-pointer">{t('copyDraft')}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-2 p-2 text-xs">{JSON.stringify({ data: recoveryDraft.data, status: recoveryDraft.status }, null, 2)}</pre><Button size="xs" variant="outline" onClick={() => void navigator.clipboard.writeText(JSON.stringify({ data: recoveryDraft.data, status: recoveryDraft.status }, null, 2))}>{t('copyDraft')}</Button></details>}</>}{error !== null && <p className="mt-2 text-sm text-danger" role="alert">{apiErrorText(error.reason, locale, error.fallbackKey)}</p>}<div className="mt-4 flex flex-wrap justify-end gap-2">{idlePrompt && <Button onClick={() => void resumeAfterIdle()} disabled={reacquiring}>{reacquiring ? t('leaseAcquiring') : t('idleHere')}</Button>}{(idleChoice || idlePrompt) && <><Button variant="outline" onClick={() => void leaveIdleEditor(false)} disabled={reacquiring}>{t('backToViewing')}</Button><Button variant="outline" onClick={() => void leaveIdleEditor(true)} disabled={reacquiring}>{t('copyAndView')}</Button></>}</div></section></div>}

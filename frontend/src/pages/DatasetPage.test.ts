@@ -49,6 +49,8 @@ describe('DatasetPage router compatibility', () => {
     await act(async () => { await Promise.resolve(); });
     const createButton = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('New conversation')) as HTMLButtonElement;
     await act(async () => createButton.click());
+    const confirmCreateButton = [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Create conversation')) as HTMLButtonElement;
+    await act(async () => confirmCreateButton.click());
     expect(conversationsApi.create).toHaveBeenCalledWith('project', expect.objectContaining({ type: 'dpo', messages: [{ role: 'user', content: '' }], chosen: [{ role: 'assistant', content: '' }], rejected: [{ role: 'assistant', content: '' }] }));
   });
 });
