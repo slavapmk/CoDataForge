@@ -42,6 +42,9 @@ class FakeSession:
             return self.scalar_results.pop(0)
         return self.successor
 
+    def execute(self, _statement):
+        pass
+
     def commit(self):
         self.commits += 1
 

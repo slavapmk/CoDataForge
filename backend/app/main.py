@@ -371,7 +371,7 @@ def admin_orphan_projects(auth=Depends(current_session), db: Session = Depends(d
     user, _ = auth
     require_admin(user)
     rows = db.scalars(select(Project).where(Project.deleted_at.is_not(None), Project.owner_id.is_(None)).order_by(Project.deleted_at, Project.id)).all()
-    return [project_result(row, "owner") for row in rows]
+    return [project_result(row, project_role(db, row, user) or "reader") for row in rows]
 
 
 @app.post("/api/v1/admin/trash/projects/{project_id}/restore", response_model=ProjectOut, tags=["admin"])
@@ -384,12 +384,13 @@ def admin_restore_orphan_project(project_id: str, data: OwnerTransfer, auth=Depe
     successor = db.scalar(select(User).where(func.lower(User.login) == data.login.lower(), User.active.is_(True)))
     if not successor:
         raise HTTPException(404, detail={"code": "USER_NOT_FOUND", "message": "Active account not found"})
+    db.execute(delete(ProjectMember).where(ProjectMember.project_id == project.id, ProjectMember.user_id == successor.id))
     project.owner_id = successor.id
     project.deleted_at = None
     project.version += 1
     db.commit()
     db.refresh(project)
-    return project_result(project, "owner")
+    return project_result(project, project_role(db, project, user) or "reader")
 
 
 @app.delete("/api/v1/admin/trash/projects/{project_id}", status_code=204, tags=["admin"])
@@ -506,7 +507,7 @@ def list_projects(cursor: str | None = None, limit: int = 50, auth=Depends(curre
         statement = statement.where(Project.id > cursor)
     rows = db.scalars(statement.order_by(Project.id).limit(limit + 1)).all()
     page = rows[:limit]
-    return ProjectPage(items=[project_result(project, "reader" if user.role == "admin" else (project_role(db, project, user) or "reader")) for project in page], next_cursor=page[-1].id if len(rows) > limit and page else None)
+    return ProjectPage(items=[project_result(project, project_role(db, project, user) or "reader") for project in page], next_cursor=page[-1].id if len(rows) > limit and page else None)
 
 
 @app.post("/api/v1/projects", response_model=ProjectOut, status_code=201, tags=["projects"])

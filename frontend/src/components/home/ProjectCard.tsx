@@ -79,7 +79,7 @@ export function ProjectCard({
               {project.name}
             </h3>
           </Link>
-          <DropdownMenu>
+          {(project.my_role === 'owner' || project.my_role === 'co_owner') && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 size="icon"
@@ -99,11 +99,11 @@ export function ProjectCard({
               >
                 <Pencil /> {t('rename')}
               </DropdownMenuItem>
-              <DropdownMenuItem destructive onSelect={() => setDialog('delete')}>
+              {project.my_role === 'owner' && <DropdownMenuItem destructive onSelect={() => setDialog('delete')}>
                 <Trash2 /> {t('moveToTrash')}
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
         </div>
 
         <p className="line-clamp-2 min-h-8 text-[13px] leading-4 text-ink-dim">
