@@ -19,6 +19,7 @@ import { JudgeSection } from '@/components/generate/JudgeSection';
 import { preferredLocale, translate } from '@/lib/locale';
 import { projectsApi, type ProjectSummary } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
+import { localOnlyOperationsEnabled } from '@/lib/generationMode';
 
 export function GeneratePage() {
   const locale = preferredLocale();
@@ -27,12 +28,16 @@ export function GeneratePage() {
   const [destination, setDestination] = useState<'local' | 'server'>('local');
   const [serverProject, setServerProject] = useState<ProjectSummary | null>(null);
   const [serverProjectError, setServerProjectError] = useState(false);
+  const showLocalOnlyOperations = localOnlyOperationsEnabled(destination);
 
   useEffect(() => {
     if (!projectId) return;
     let active = true;
     void projectsApi.get(projectId).then((project) => {
-      if (active) setServerProject(project);
+      if (active) {
+        setServerProject(project);
+        if (project.my_role !== 'reader' && project.dataset_type === 'sft') setDestination('server');
+      }
     }).catch(() => {
       if (active) setServerProjectError(true);
     });
@@ -69,26 +74,38 @@ export function GeneratePage() {
 
         <div className="animate-rise" style={rise()}>
           <section className="panel">
-            <div className="panel-header"><h2 className="tech-label">Save generated conversations to</h2></div>
+            <div className="panel-header"><h2 className="tech-label">{translate(locale, 'generationDestination')}</h2></div>
             <div className="flex flex-wrap items-center gap-2 p-3">
-              <Button size="xs" variant={destination === 'local' ? 'solid' : 'outline'} aria-pressed={destination === 'local'} onClick={() => setDestination('local')}>This browser</Button>
-              {serverProject && <Button size="xs" variant={destination === 'server' ? 'solid' : 'outline'} aria-pressed={destination === 'server'} disabled={serverProject.my_role === 'reader' || serverProject.dataset_type !== 'sft'} onClick={() => setDestination('server')}>Server: {serverProject.name}</Button>}
+              <Button size="xs" variant={destination === 'local' ? 'solid' : 'outline'} aria-pressed={destination === 'local'} onClick={() => setDestination('local')}>{translate(locale, 'generationThisBrowser')}</Button>
+              {serverProject && <Button size="xs" variant={destination === 'server' ? 'solid' : 'outline'} aria-pressed={destination === 'server'} disabled={serverProject.my_role === 'reader' || serverProject.dataset_type !== 'sft'} onClick={() => setDestination('server')}>{translate(locale, 'generationServer')}: {serverProject.name}</Button>}
               {serverProject?.my_role === 'reader' && <span className="text-xs text-ink-dim">Read-only access</span>}
-              {serverProject && serverProject.dataset_type !== 'sft' && <span className="text-xs text-ink-dim">Server generation currently supports SFT projects only. This project uses {serverProject.dataset_type}.</span>}
-              {serverProjectError && <span className="text-xs text-ink-dim">This route is not an accessible server project.</span>}
+              {serverProject && serverProject.dataset_type !== 'sft' && <span className="text-xs text-ink-dim">{translate(locale, 'serverSftOnly')} {serverProject.dataset_type}.</span>}
+              {serverProjectError && <span className="text-xs text-ink-dim">{translate(locale, 'notServerProject')}</span>}
             </div>
           </section>
           <SyntheticSection projectId={projectId} provider={provider} destination={destination} serverDatasetType={serverProject?.dataset_type ?? null} />
         </div>
-        <div className="animate-rise" style={rise()}>
-          <EnhanceSection projectId={projectId} provider={provider} />
-        </div>
-        <div className="animate-rise" style={rise()}>
-          <PreferenceSection projectId={projectId} provider={provider} />
-        </div>
-        <div className="animate-rise" style={rise()}>
-          <JudgeSection projectId={projectId} provider={provider} />
-        </div>
+        {showLocalOnlyOperations ? (
+          <>
+            <p className="text-xs leading-relaxed text-ink-dim">{translate(locale, 'localOnlyOperationsNotice')}</p>
+            <div className="animate-rise" style={rise()}>
+              <EnhanceSection projectId={projectId} provider={provider} />
+            </div>
+            <div className="animate-rise" style={rise()}>
+              <PreferenceSection projectId={projectId} provider={provider} />
+            </div>
+            <div className="animate-rise" style={rise()}>
+              <JudgeSection projectId={projectId} provider={provider} />
+            </div>
+          </>
+        ) : (
+          <section className="panel border border-hairline" aria-live="polite">
+            <div className="p-4">
+              <h2 className="text-sm font-semibold text-ink">{translate(locale, 'serverOnlySyntheticTitle')}</h2>
+              <p className="mt-1 max-w-prose text-sm leading-relaxed text-ink-dim">{translate(locale, 'serverOnlySyntheticHelp')}</p>
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );
