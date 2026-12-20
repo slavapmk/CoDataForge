@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Message } from '@/engine/types';
 import { ApiError, apiErrorText, conversationsApi, type ConversationHistoryEntry, type ConversationStatus, type ServerConversation } from '@/lib/api';
@@ -338,15 +338,16 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     return () => { if (timer.current !== undefined) window.clearTimeout(timer.current); };
   }, [data, status, leaseState, persist]);
 
-  useEffect(() => {
-    const changed = JSON.stringify(data) !== JSON.stringify(baseline.current.data) || status !== baseline.current.status;
+  useLayoutEffect(() => {
+    if (leaseState !== 'held' || closingRef.current || !canEdit || !userId) return;
+    const current = latest.current;
+    const changed = fingerprint({ data: current.data, status: current.status }) !== fingerprint(baseline.current);
     if (!changed) return;
-    if (!canEdit || !userId) return;
-    const handle = window.setTimeout(() => {
-      localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, JSON.stringify({ data, status, version }));
-    }, 1000);
-    return () => window.clearTimeout(handle);
-  }, [data, status, version, userId, canEdit, projectId, conversation.id]);
+    // Keep recovery independent of the server autosave debounce and page teardown.
+    // Read the current ref and baseline so a late effect cannot overwrite a newer edit
+    // or resurrect a draft after the matching server save has completed.
+    try { preserveDraft(current, false); } catch { /* Autosave and explicit close still report server state. */ }
+  }, [data, status, version, leaseState, userId, canEdit, projectId, conversation.id]);
 
   function changeMessage(index: number, patch: Partial<Message>) {
     setData((current) => ({ ...current, messages: current.messages.map((message, i) => i === index ? { ...message, ...patch } : message) }));

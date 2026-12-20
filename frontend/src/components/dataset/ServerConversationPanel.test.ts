@@ -194,6 +194,38 @@ describe('ServerConversationPanel snapshot races', () => {
     expect(release).toHaveBeenCalledWith('p', 'c1', 'token');
   });
 
+  it('writes a scoped local recovery draft before the server debounce and clears it after confirmation', async () => {
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockResolvedValue(snapshot(2, 'hard reload edit') as never);
+    await mount();
+    await edit('hard reload edit');
+    expect(JSON.parse(localStorage.getItem('codataforge.draft:u:p:c1')!)).toMatchObject({
+      version: 1,
+      status: 'draft',
+      data: snapshot(1, 'hard reload edit').data,
+    });
+    expect(localStorage.getItem('codataforge.draft:other:p:c1')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save).toHaveBeenCalledOnce();
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toBeNull();
+  });
+
+  it('keeps a same-dialog draft visible but unrestorable when its server version changed', async () => {
+    localStorage.setItem('codataforge.draft:u:p:c1', JSON.stringify({ data: snapshot(1, 'unsaved local edit').data, status: 'draft', version: 1 }));
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(2));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(2, 'saved elsewhere') as never);
+    await mount();
+    expect(message().value).toBe('saved elsewhere');
+    expect(host.textContent).toContain('A saved local draft is available');
+    const restore = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.includes('Restore draft'));
+    expect(restore).toBeDefined();
+    expect(restore!.disabled).toBe(true);
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toContain('unsaved local edit');
+  });
+
   it('keeps editing available and does not release or navigate when the close flush is rejected', async () => {
     vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
     vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);

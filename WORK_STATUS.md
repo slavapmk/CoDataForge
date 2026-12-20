@@ -142,3 +142,6 @@ Branch: `task/sft-save-switch`
 - Trash is disabled for the currently open conversation; bulk Trash excludes that active conversation while allowing other selected records.
 - Sidebar navigation to Export does not flush or block. Close or save the editor before opening Export. Hard unload and other bypasses rely only on the local recovery draft and do not guarantee a server flush.
 - Added a render test mounting `DatasetPage` under `HashRouter`. Focused Vitest run: 13 passed; `tsc --noEmit` passed. Real Chromium/PostgreSQL verification is pending.
+
+- The same Chromium/PostgreSQL test on 18fbf18 did not send a save; 71c17b5 waits for PATCH, a 503 keeps A active, and retry successfully saves before Export.
+- Ready JSONL was checked in that sidebar flow.
