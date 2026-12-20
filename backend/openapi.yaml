@@ -702,7 +702,7 @@ components:
       type: object
       properties:
         status: {type: string, enum: [draft]}
-        data: {type: object, additionalProperties: true}
+        data: {type: object, additionalProperties: true, description: 'Canonical DataForge record. SFT uses messages. DPO uses messages for the shared prompt plus chosen and rejected message arrays (persisted type preference). KTO uses messages plus completion message array and required boolean label. RL uses messages plus required answer string. Empty message arrays and empty answer strings are valid drafts.'}
     Conversation:
       type: object
       required: [id, project_id, status, version, data, created_at, updated_at]
@@ -711,7 +711,7 @@ components:
         project_id: {type: string, format: uuid}
         status: {type: string, enum: [draft, review, ready]}
         version: {type: integer}
-        data: {type: object, additionalProperties: true, description: Canonical DataForge example JSON}
+        data: {type: object, additionalProperties: true, description: 'Canonical DataForge record. SFT uses messages. DPO uses messages for the shared prompt plus chosen and rejected message arrays (persisted type preference). KTO uses messages plus completion message array and required boolean label. RL uses messages plus required answer string. Empty message arrays and empty answer strings are valid drafts.'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         lease_token: {type: string, description: Returned only by atomic create or lease acquisition}
@@ -794,7 +794,7 @@ components:
       properties:
         version: {type: integer}
         status: {type: string}
-        data: {type: object, additionalProperties: true}
+        data: {type: object, additionalProperties: true, description: 'Canonical DataForge record: SFT messages; DPO messages plus chosen/rejected message arrays (type preference); KTO messages plus completion array and boolean label; RL messages plus answer string. Empty arrays and empty answer are valid drafts.'}
         author_user_id: {type: string, format: uuid}
         author_label: {type: string}
         created_at: {type: string, format: date-time}

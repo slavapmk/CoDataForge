@@ -21,7 +21,7 @@ from app.db import engine, SessionLocal
 from app.exporters import validate as validate_export_format
 from app.import_errors import public_import_error
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, JobReportError, Conversation, ConversationLease, ConversationVersion, Project, ProjectMember, ProjectShare, ProjectPresence, ServerSetting, User, UserSession
-from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, ExportJobOptions, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, ProjectAnalytics, SessionOut, ShareCreate, ShareOut, UserOut
+from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, ExportJobOptions, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, ProjectAnalytics, SessionOut, ShareCreate, ShareOut, UserOut, validate_conversation_data
 
 password_hash = PasswordHash.recommended()
 app = FastAPI(title="CoDataForge API", version="1.0.0", openapi_url="/api/v1/openapi.json", docs_url="/api/v1/docs")
@@ -978,6 +978,10 @@ def create_conversation(project_id: str, data: ConversationCreate, request: Requ
         raise HTTPException(422, detail={"code": "STATUS_INVALID", "message": "New conversations must be draft"})
     initial_data = dict(data.data)
     initial_data["type"] = {"dpo": "preference"}.get(project.dataset_type, project.dataset_type)
+    try:
+        validate_conversation_data(initial_data)
+    except ValueError as exc:
+        raise HTTPException(422, detail={"code": "CONVERSATION_DATA_INVALID", "message": str(exc)}) from exc
     row = Conversation(project_id=project_id, status="draft", version=1, data=initial_data)
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
@@ -1020,6 +1024,16 @@ def save_conversation(project_id: str, conversation_id: str, data: ConversationW
         raise HTTPException(409, detail={"code": "DRAFT_REQUIRED", "message": "Move conversation to draft before editing"})
     if data.status not in {"draft", "review", "ready"}:
         raise HTTPException(422, detail={"code": "STATUS_INVALID", "message": "Unknown conversation status"})
+    project = db.get(Project, row.project_id)
+    expected_type = {"dpo": "preference"}.get(project.dataset_type, project.dataset_type)
+    if data.data.get("type", expected_type) != expected_type:
+        raise HTTPException(422, detail={"code": "CONVERSATION_TYPE_MISMATCH", "message": "Conversation type must match its project dataset type"})
+    if "type" not in data.data:
+        data.data["type"] = expected_type
+    try:
+        validate_conversation_data(data.data)
+    except ValueError as exc:
+        raise HTTPException(422, detail={"code": "CONVERSATION_DATA_INVALID", "message": str(exc)}) from exc
     result = db.execute(update(Conversation).where(Conversation.id == row.id, Conversation.version == data.expected_version, ConversationLease.conversation_id == row.id, ConversationLease.token_hash == digest(data.lease_token), ConversationLease.session_id == session.id, ConversationLease.tab_id == tab_id, ConversationLease.expires_at > datetime.now(timezone.utc)).values(data=data.data, status=data.status, version=Conversation.version + 1, updated_at=datetime.now(timezone.utc)))
     if result.rowcount != 1:
         db.rollback()

@@ -3,11 +3,32 @@ from typing import Any, Literal
 
 
 def validate_conversation_data(data: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise ValueError("Expected conversation object")
     messages = data.get("messages")
     if not isinstance(messages, list):
         raise ValueError("Expected object with messages array")
     if any(not isinstance(message, dict) for message in messages):
         raise ValueError("Messages must be objects")
+    # `preference` is the persisted legacy spelling for DPO. Keep the common
+    # prompt in messages, matching SFT, and store each continuation separately.
+    raw_type = data.get("type", "sft")
+    data_type = "dpo" if raw_type == "preference" else raw_type
+    if data_type == "dpo":
+        for key in ("chosen", "rejected"):
+            if not isinstance(data.get(key), list):
+                raise ValueError(f"DPO conversation requires {key} message array")
+            if any(not isinstance(message, dict) for message in data[key]):
+                raise ValueError(f"DPO {key} messages must be objects")
+    elif data_type == "kto":
+        if not isinstance(data.get("completion"), list):
+            raise ValueError("KTO conversation requires completion message array")
+        if any(not isinstance(message, dict) for message in data["completion"]):
+            raise ValueError("KTO completion messages must be objects")
+        if type(data.get("label")) is not bool:
+            raise ValueError("KTO conversation requires boolean label")
+    elif data_type == "rl" and not isinstance(data.get("answer"), str):
+        raise ValueError("RL conversation requires answer text")
     return data
 
 
