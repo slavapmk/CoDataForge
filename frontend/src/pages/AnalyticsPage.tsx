@@ -28,6 +28,8 @@ import { StatCard } from '@/components/analytics/StatCard';
 import { BarList, type BarListItem } from '@/components/analytics/BarList';
 import { preferredLocale, translate } from '@/lib/locale';
 import { Histogram, type HistogramBucket } from '@/components/analytics/Histogram';
+import { apiErrorText } from '@/lib/api';
+import { serverAnalyticsScopeLabel, useServerProjectExamples } from '@/lib/serverProjectExamples';
 
 const NO_FILTERS: ExampleFilters = {};
 const PAGE = { offset: 0, limit: 100000 };
@@ -94,7 +96,12 @@ function pctLabel(n: number, total: number): string {
 export function AnalyticsPage() {
   const locale = preferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
-  const data = useFilteredExamples(projectId, NO_FILTERS, PAGE);
+  const server = useServerProjectExamples(projectId);
+  const localMode = server.status === 'not-found';
+  const localData = useFilteredExamples(projectId, NO_FILTERS, PAGE, localMode);
+  const data = server.status === 'ready'
+    ? { rows: [], total: server.rows.length, projectTotal: server.rows.length }
+    : localMode ? localData : undefined;
   const [computing, setComputing] = useState(false);
 
   const stats = useMemo<PageStats>(() => {
@@ -220,6 +227,25 @@ export function AnalyticsPage() {
     } finally {
       setComputing(false);
     }
+  }
+
+  if (server.status === 'error') return <div role="alert" className="m-6 rounded border border-danger/40 bg-danger/10 p-4 text-sm text-danger">{apiErrorText(server.error, locale)}</div>;
+
+  if (server.status === 'ready') {
+    const typeCounts = { sft: 0, preference: 0, kto: 0, rl: 0 };
+    const statusCounts: Record<string, number> = {};
+    for (const row of server.rows) {
+      const type = row.type;
+      if (type === 'sft' || type === 'preference' || type === 'kto' || type === 'rl') typeCounts[type] += 1;
+      statusCounts[row.status] = (statusCounts[row.status] ?? 0) + 1;
+    }
+    return <div className="h-full overflow-y-auto"><div className="mx-auto flex max-w-[1200px] flex-col gap-4 p-6">
+      <header><h1 className="text-lg font-semibold text-ink">{translate(locale, 'pageAnalytics')}</h1><p className="mt-0.5 text-[13px] text-ink-dim">{translate(locale, 'analyticsIntro')}</p></header>
+      <p role="status" className="rounded border border-hairline bg-surface-2 p-3 text-sm text-ink-dim">{serverAnalyticsScopeLabel(locale, server.rows.length)}</p>
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4"><StatCard label={locale === 'ru' ? 'Записей на странице' : 'Records on page'} value={fmtNum(server.rows.length)} /><StatCard label={locale === 'ru' ? 'Статус: черновик' : 'Draft status'} value={fmtNum(statusCounts.draft ?? 0)} /><StatCard label={locale === 'ru' ? 'Статус: проверка' : 'Review status'} value={fmtNum(statusCounts.review ?? 0)} /><StatCard label={locale === 'ru' ? 'Статус: готово' : 'Ready status'} value={fmtNum(statusCounts.ready ?? 0)} /></section>
+      <section className="rounded border border-hairline bg-surface-2 p-4"><h2 className="mb-3 text-sm font-semibold">{locale === 'ru' ? 'Тип записей на странице' : 'Types on page'}</h2><div className="grid grid-cols-2 gap-3">{DATASET_TYPES.map((type) => <div key={type} className="flex justify-between text-sm"><TypeBadge type={type} /><span className="font-mono tabular-nums">{fmtNum(typeCounts[type])}</span></div>)}</div></section>
+      {server.nextCursor && <Button variant="outline" onClick={server.loadMore} disabled={server.loadingMore}>{server.loadingMore ? (locale === 'ru' ? 'Загрузка…' : 'Loading…') : (locale === 'ru' ? 'Загрузить следующую страницу' : 'Load next page')}</Button>}
+    </div></div>;
   }
 
   if (!data) {

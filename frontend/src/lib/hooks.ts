@@ -17,15 +17,16 @@ export function useProjects(): Project[] | undefined {
   return useLiveQuery(() => db.projects.orderBy('updatedAt').reverse().toArray(), []);
 }
 
-export function useProject(projectId: string | undefined): Project | undefined {
+export function useProject(projectId: string | undefined, enabled = true): Project | undefined {
   return useLiveQuery(
-    () => (projectId ? db.projects.get(projectId) : undefined),
-    [projectId],
+    () => (enabled && projectId ? db.projects.get(projectId) : undefined),
+    [projectId, enabled],
   );
 }
 
-export function useProjectCounts(): Record<string, number> | undefined {
+export function useProjectCounts(enabled = true): Record<string, number> | undefined {
   return useLiveQuery(async () => {
+    if (!enabled) return undefined;
     const projects = await db.projects.toArray();
     const counts: Record<string, number> = {};
     await Promise.all(
@@ -34,7 +35,7 @@ export function useProjectCounts(): Record<string, number> | undefined {
       }),
     );
     return counts;
-  }, []);
+  }, [enabled]);
 }
 
 export interface ExampleFilters {
@@ -98,8 +99,10 @@ export function useFilteredExamples(
   projectId: string | undefined,
   filters: ExampleFilters,
   page: { offset: number; limit: number },
+  enabled = true,
 ): PagedExamples | undefined {
   return useLiveQuery(async () => {
+    if (!enabled) return undefined;
     if (!projectId) return { rows: [], total: 0, projectTotal: 0 };
     const all = await db.examples.where('projectId').equals(projectId).toArray();
     const filtered = all.filter((e) => matchesFilters(e, filters));
@@ -109,7 +112,7 @@ export function useFilteredExamples(
       total: filtered.length,
       projectTotal: all.length,
     };
-  }, [projectId, JSON.stringify(filters), page.offset, page.limit]);
+  }, [projectId, JSON.stringify(filters), page.offset, page.limit, enabled]);
 }
 
 /** Ordered ids of ALL filtered examples (for prev/next navigation in the inspector). */
