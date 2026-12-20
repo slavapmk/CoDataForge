@@ -3,13 +3,15 @@
  * Shows the detected schema, warnings, conversion errors and a sample of the
  * converted examples, then commits via withUndo + bulkAddExamples.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronDown, ChevronRight, Plus, TriangleAlert } from 'lucide-react';
 import type { Example, ImportResult } from '@/engine/types';
 import { ApiError, apiErrorText, jobsApi, type JobState, type ServerJob } from '@/lib/api';
 import { toJsonl } from '@/engine/exporters/jsonl';
 import { createReceipt, getOrCreateReceipt, importFingerprint, importRows, readReceipt, saveReceipt, type ImportReceipt } from './importPayload';
+import { saveObservedJob } from './recoverImportReceipts';
+import { takeImportPollBudget } from './importPollBudget';
 import { cn, fmtNum } from '@/lib/utils';
 import { Badge, TypeBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -51,6 +53,21 @@ export function ImportPreview({
   const [jobStatusText, setJobStatusText] = useState('');
   const [errorsOpen, setErrorsOpen] = useState(false);
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
+  const mounted = useRef(true);
+  const waits = useRef(new Map<number, () => void>());
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      for (const [timer, resolve] of waits.current) { window.clearTimeout(timer); resolve(); }
+      waits.current.clear();
+    };
+  }, [projectId, userId]);
+  const waitForPoll = () => new Promise<void>((resolve) => {
+    const timer = window.setTimeout(() => { waits.current.delete(timer); resolve(); }, 1000);
+    waits.current.set(timer, resolve);
+  });
+
 
   const { examples, schema, skipped, errors } = result;
   const count = examples.length;
@@ -63,48 +80,29 @@ export function ImportPreview({
 
   useEffect(() => {
     if (!fingerprint) return;
-    const saved = readReceipt(localStorage, userId, projectId, fingerprint);
-    setReceipt(saved);
-    if (!saved) return;
-    if (saved.state) setJobState(saved.state);
-    if (saved.state && saved.state !== 'queued' && saved.state !== 'running') {
-      if (saved.imported !== undefined) {
+    const refresh = () => {
+      const saved = readReceipt(localStorage, userId, projectId, fingerprint);
+      setReceipt(saved);
+      if (!saved?.state) return;
+      setJobState(saved.state);
+      if (saved.state !== 'queued' && saved.state !== 'running' && saved.imported !== undefined) {
         const failed = saved.errorCount ?? Math.max(0, count - (saved.imported ?? 0));
-        setJobStatusText(saved.imported === null
-          ? t('serverImportReport')
+        setJobStatusText(saved.imported === null ? t('serverImportReport')
           : saved.state === 'succeeded' && failed === 0 && saved.imported === count
             ? t('serverImportSucceeded').replace('{count}', fmtNum(saved.imported))
             : t('serverImportPartial').replace('{imported}', fmtNum(saved.imported)).replace('{failed}', fmtNum(failed)));
       }
-    }
-    if (!saved.jobId) return;
-    let active = true;
-    void resumeReceipt(saved, count, () => active);
-    return () => { active = false; };
+    };
+    refresh();
+    window.addEventListener('codataforge:import-receipt', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('codataforge:import-receipt', refresh);
+      window.removeEventListener('storage', refresh);
+    };
   // Restore once per selected logical import.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, fingerprint, userId]);
-
-  async function resumeReceipt(current: ImportReceipt, submittedCount: number, isActive: () => boolean) {
-    if (!current.jobId) return;
-    setAdding(true);
-    try {
-      let job = await jobsApi.get(current.jobId);
-      if (job.project_id !== projectId) throw new Error(t('serverImportFailed'));
-      while (job.state === 'queued' || job.state === 'running') {
-        if (isActive()) { setJobState(job.state); setJobProgress(job.progress); }
-        saveReceipt(localStorage, { ...current, state: job.state });
-        await new Promise((resolve) => window.setTimeout(resolve, 1000));
-        job = await jobsApi.get(job.id);
-      }
-      if (isActive()) showJobResult(job, submittedCount, current);
-    } catch (err) {
-      if (isActive()) {
-        setJobStatusText(`${t('serverImportReport')}: ${err instanceof Error ? err.message : String(err)}`);
-        toast.error(t('serverImportFailed'));
-      }
-    } finally { if (isActive()) setAdding(false); }
-  }
 
   function showJobResult(job: ServerJob, submittedCount: number, current: ImportReceipt) {
     const importedValue = job.report.imported;
@@ -153,26 +151,48 @@ export function ImportPreview({
       saveReceipt(localStorage, current);
       setReceipt(current);
       if (current.jobId && !newAttempt) {
-        await resumeReceipt(current, count, () => true);
+        setJobState(current.state ?? 'queued');
+        if (current.state === 'queued' || current.state === 'running') {
+          setJobStatusText('');
+          window.dispatchEvent(new Event('codataforge:retry-import-recovery'));
+        }
+        setAdding(false);
         return;
       }
       const upload = await jobsApi.upload(projectId, new File([toJsonl(rows)], 'import.jsonl', { type: 'application/x-ndjson' }));
+      if (!mounted.current) return;
+      const beforeCreate = readReceipt(localStorage, userId, projectId, fingerprint);
+      if (beforeCreate?.key !== current.key) return;
       let job = await jobsApi.create(projectId, {
         kind: 'import', options: {}, upload_id: upload.id, idempotency_key: current.key,
       });
-      const withJob = { ...current, jobId: job.id, state: job.state as ImportReceipt['state'] };
+      if (!mounted.current) return;
+      const latestAttempt = readReceipt(localStorage, userId, projectId, fingerprint);
+      if (latestAttempt?.key !== current.key || job.project_id !== projectId || job.kind !== 'import') {
+        setAdding(false);
+        return;
+      }
+      const withJob = { ...latestAttempt, jobId: job.id, state: job.state as ImportReceipt['state'] };
       saveReceipt(localStorage, withJob);
       setReceipt(withJob);
       setJobState(job.state);
       setJobProgress(job.progress);
-      while (job.state === 'queued' || job.state === 'running') {
-        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      let polls = 0;
+      while ((job.state === 'queued' || job.state === 'running') && polls++ < 60 && mounted.current && takeImportPollBudget(userId, projectId)) {
+        await waitForPoll();
+        if (!mounted.current) return;
         job = await jobsApi.get(job.id);
+        if (!mounted.current) return;
+        if (!saveObservedJob(localStorage, withJob, job)) { setAdding(false); return; }
         setJobState(job.state);
         setJobProgress(job.progress);
-        saveReceipt(localStorage, { ...withJob, state: job.state as ImportReceipt['state'] });
       }
-      showJobResult(job, count, withJob);
+      if (!mounted.current) return;
+      if (job.state === 'queued' || job.state === 'running') setJobStatusText(t('serverImportRecoveryPaused'));
+      else {
+        const latest = readReceipt(localStorage, userId, projectId, fingerprint);
+        if (latest?.jobId === job.id && latest.key === withJob.key) showJobResult(job, count, latest);
+      }
       setAdding(false);
     } catch (err) {
       setJobState('failed');

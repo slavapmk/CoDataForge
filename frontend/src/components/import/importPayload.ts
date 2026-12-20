@@ -51,4 +51,24 @@ export function getOrCreateReceipt(storage: Pick<Storage, 'getItem' | 'setItem'>
 
 export function saveReceipt(storage: Pick<Storage, 'setItem'>, receipt: ImportReceipt) {
   storage.setItem(receiptStorageKey(receipt.userId, receipt.projectId, receipt.fingerprint), JSON.stringify(receipt));
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('codataforge:import-receipt'));
+}
+
+/** Read only valid receipts belonging to the current account and project. */
+export function projectReceipts(storage: Pick<Storage, 'length' | 'key' | 'getItem'>, userId: string | null, projectId: string): ImportReceipt[] {
+  if (!userId) return [];
+  const prefix = `codataforge.import.${encodeURIComponent(userId)}.${encodeURIComponent(projectId)}.`;
+  const result: ImportReceipt[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (!key?.startsWith(prefix)) continue;
+    const fingerprint = key.slice(prefix.length);
+    const receipt = readReceipt(storage, userId, projectId, fingerprint);
+    if (receipt && typeof receipt.jobId === 'string' && receipt.jobId && ['queued', 'running', 'succeeded', 'failed', 'cancelled'].includes(receipt.state ?? '')) result.push(receipt);
+  }
+  return result;
+}
+
+export function completedReceipts(storage: Pick<Storage, 'length' | 'key' | 'getItem'>, userId: string | null, projectId: string): ImportReceipt[] {
+  return projectReceipts(storage, userId, projectId).filter((r) => r.state !== 'queued' && r.state !== 'running');
 }
