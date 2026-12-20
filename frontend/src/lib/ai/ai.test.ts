@@ -678,6 +678,56 @@ describe('generateSynthetic', () => {
     expect(job.params['createdIds']).toHaveLength(3);
   });
 
+  it('uses the selected persistence callback without adding server output to local examples', async () => {
+    const db = memoryDb();
+    const saved: Example[] = [];
+    const job = await generateSynthetic({
+      projectId: 'server-proj', technique: 'persona', count: 2, topic: 'testing',
+      provider, model: 'test-model', dbOverride: db, chatFn: generatorChatFn,
+      persistExamples: async (examples, onCreatedId) => {
+        for (const example of examples) {
+          saved.push(example);
+          onCreatedId(`server-${saved.length}`);
+        }
+      },
+    }).promise;
+
+    expect(job.status).toBe('completed');
+    expect(job.params['createdIds']).toEqual(['server-1', 'server-2']);
+    expect(saved).toHaveLength(2);
+    expect(db.exampleRows.size).toBe(0);
+    expect(db.cacheRows.size).toBe(0);
+  });
+
+  it('does not retry a server create when the POST response is lost', async () => {
+    const db = memoryDb();
+    let chatCalls = 0;
+    let createCalls = 0;
+    const persistedOnServer: Example[] = [];
+    const job = await generateSynthetic({
+      projectId: 'server-proj', technique: 'persona', count: 1, topic: 'testing',
+      provider, model: 'test-model', dbOverride: db,
+      chatFn: async (config, req) => {
+        chatCalls += 1;
+        return generatorChatFn(config, req);
+      },
+      persistExamples: async (examples) => {
+        createCalls += 1;
+        persistedOnServer.push(...examples);
+        throw new Error('SAVE_NOT_CONFIRMED: the server may have saved this conversation.');
+      },
+      retryFailedWrites: false,
+    }).promise;
+
+    expect(job.status).toBe('failed');
+    expect(job.error).toContain('SAVE_NOT_CONFIRMED:');
+    expect(chatCalls).toBe(1);
+    expect(createCalls).toBe(1);
+    expect(persistedOnServer).toHaveLength(1);
+    expect(db.exampleRows.size).toBe(0);
+    expect(db.cacheRows.size).toBe(0);
+  });
+
   it('validates its inputs synchronously', () => {
     const base = {
       projectId: 'proj-1',

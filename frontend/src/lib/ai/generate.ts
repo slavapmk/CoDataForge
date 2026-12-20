@@ -23,6 +23,7 @@ import {
   type SeedPair,
 } from './prompts';
 import {
+  adapterChatFn,
   cachedChat,
   pairToMessages,
   resolveDb,
@@ -67,6 +68,10 @@ export interface GenerateSyntheticOptions {
   dbOverride?: MinimalDb;
   /** Optional chat transport override (tests). */
   chatFn?: ChatFn;
+  /** Persist generated examples to an explicitly selected destination. */
+  persistExamples?: (examples: Example[], onCreatedId: (id: string) => void) => Promise<void>;
+  /** Server POST has no idempotency key, so do not retry an uncertain create. */
+  retryFailedWrites?: boolean;
 }
 
 /** One generated instruction/response pair from a strict-JSON model reply. */
@@ -235,6 +240,7 @@ export function generateSynthetic(opts: GenerateSyntheticOptions): BatchHandle {
     kind: 'generate-synthetic',
     items,
     params,
+    ...(opts.retryFailedWrites === false ? { retryFailedItems: false } : {}),
     dbOverride: opts.dbOverride,
     worker: async (batch, signal) => {
       const pair = await buildPrompt(batch);
@@ -248,14 +254,17 @@ export function generateSynthetic(opts: GenerateSyntheticOptions): BatchHandle {
         jsonMode: true,
         signal,
       };
-      const result = await cachedChat(opts.provider, request, database, opts.chatFn);
+      // Server-destined output must never be written to the browser's response cache.
+      const result = opts.persistExamples
+        ? await (opts.chatFn ?? adapterChatFn)(opts.provider, request)
+        : await cachedChat(opts.provider, request, database, opts.chatFn);
 
       let pairs: GeneratedPair[];
       try {
         pairs = parseGeneratedPairs(extractStrictJson(result.content));
       } catch (err) {
         // Drop the poisoned cache entry so the retry gets a fresh response.
-        await uncacheChat(opts.provider, request, database);
+        if (!opts.persistExamples) await uncacheChat(opts.provider, request, database);
         throw err;
       }
       const examples = pairs.map((p) =>
@@ -268,8 +277,14 @@ export function generateSynthetic(opts: GenerateSyntheticOptions): BatchHandle {
           meta: { synthetic: opts.technique, batchIndex: batch.batchIndex },
         }),
       );
-      await database.examples.bulkAdd(examples);
-      for (const example of examples) createdIds.push(example.id);
+      if (opts.persistExamples) {
+        for (const example of examples) {
+          await opts.persistExamples([example], (id) => createdIds.push(id));
+        }
+      } else {
+        await database.examples.bulkAdd(examples);
+        for (const example of examples) createdIds.push(example.id);
+      }
     },
   });
 }

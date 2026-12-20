@@ -13,6 +13,8 @@ import { toast } from 'sonner';
 import { Sparkles } from 'lucide-react';
 import type { Job } from '@/engine/types';
 import { generateSynthetic, type SyntheticTechnique } from '@/lib/ai/generate';
+import { persistSyntheticConversations, SAVE_NOT_CONFIRMED_PREFIX } from '@/lib/serverSynthetic';
+import type { ProjectSummary } from '@/lib/api';
 import { cn, fmtNum } from '@/lib/utils';
 import type { ProviderSelection } from '@/components/shared/ProviderModelPicker';
 import { Button } from '@/components/ui/Button';
@@ -36,9 +38,13 @@ const TECHNIQUES: { id: SyntheticTechnique; name: string; blurb: string }[] = [
 export function SyntheticSection({
   projectId,
   provider,
+  destination = 'local',
+  serverDatasetType = null,
 }: {
   projectId: string;
   provider: ProviderSelection | null;
+  destination?: 'local' | 'server';
+  serverDatasetType?: ProjectSummary['dataset_type'] | null;
 }) {
   const countId = useId();
   const tempId = useId();
@@ -59,7 +65,12 @@ export function SyntheticSection({
 
   function announce(final: Job) {
     const created = jobCreatedIds(final);
-    if (final.status === 'completed') {
+    const saveOutcomeUnconfirmed = destination === 'server' && [final.error, ...(Array.isArray(final.params['errors']) ? final.params['errors'] : [])].some((error) => typeof error === 'string' && error.startsWith(SAVE_NOT_CONFIRMED_PREFIX));
+    if (saveOutcomeUnconfirmed) {
+      toast.error('Saving not confirmed.', {
+        description: `The server may have saved a conversation. Check the selected dataset before retrying.${created.length > 0 ? ` ${fmtNum(created.length)} other conversations were confirmed.` : ''}`,
+      });
+    } else if (final.status === 'completed') {
       toast.success(
         <span>
           Created {fmtNum(created.length)} examples.{' '}
@@ -69,14 +80,16 @@ export function SyntheticSection({
         </span>,
         {
           ...(final.failed > 0 ? { description: `${fmtNum(final.failed)} batches failed.` } : {}),
-          ...(created.length > 0 ? { action: undoCreatedAction(created, 'examples') } : {}),
+          ...(destination === 'local' && created.length > 0 ? { action: undoCreatedAction(created, 'examples') } : {}),
         },
       );
     } else if (final.status === 'failed') {
-      toast.error(final.error ? `Generation failed: ${final.error}` : 'Generation failed.');
+      toast.error(final.error ? `Generation failed: ${final.error}` : 'Generation failed.', {
+        ...(created.length > 0 ? { description: `${fmtNum(created.length)} conversations were created before the failure.` } : {}),
+      });
     } else if (created.length > 0) {
       toast(`Stopped early. ${fmtNum(created.length)} examples were kept.`, {
-        action: undoCreatedAction(created, 'examples'),
+        ...(destination === 'local' ? { action: undoCreatedAction(created, 'examples') } : {}),
       });
     }
   }
@@ -90,6 +103,10 @@ export function SyntheticSection({
     }
     if (technique === 'magpie-style' && topic.trim() === '') {
       toast.error('Add a topic first.');
+      return;
+    }
+    if (destination === 'server' && serverDatasetType !== 'sft') {
+      toast.error('Server synthetic generation currently supports SFT projects only.');
       return;
     }
     let seedIds: string[] = [];
@@ -111,6 +128,10 @@ export function SyntheticSection({
         temperature,
         ...(needsSeeds ? { seedExampleIds: seedIds } : {}),
         ...(topic.trim() !== '' ? { topic: topic.trim() } : {}),
+        ...(destination === 'server' ? {
+          persistExamples: (examples, onCreatedId) => persistSyntheticConversations(projectId, examples, undefined, onCreatedId),
+          retryFailedWrites: false,
+        } : {}),
       });
       setRun({ jobId: handle.jobId, cancel: handle.cancel });
       announce(await handle.promise);
@@ -125,7 +146,7 @@ export function SyntheticSection({
     <section className="panel">
       <div className="panel-header">
         <h2 className="tech-label">Synthetic data</h2>
-        <span className="text-xs text-ink-faint">Creates new examples in this project.</span>
+        <span className="text-xs text-ink-faint">{destination === 'server' ? 'Creates conversations in the selected server project.' : 'Creates new examples in this local project.'}</span>
       </div>
       <div className="flex flex-col gap-3 p-3">
         <div

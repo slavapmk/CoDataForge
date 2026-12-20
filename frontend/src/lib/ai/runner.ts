@@ -198,6 +198,8 @@ export interface RunBatchOptions<T> {
   items: T[];
   /** Max items in flight at once (default 4, min 1). */
   concurrency?: number;
+  /** Disable item retries for writes without a server idempotency contract. */
+  retryFailedItems?: boolean;
   /**
    * Kind-specific parameter snapshot persisted on the job. Workers may mutate
    * it (e.g. push created ids) — the final write persists the mutated object.
@@ -295,7 +297,8 @@ export function runBatch<T>(opts: RunBatchOptions<T>): BatchHandle {
 
   const runItem = async (item: T): Promise<void> => {
     let succeeded = false;
-    for (let attempt = 0; attempt < 2 && !succeeded; attempt++) {
+    const maxAttempts = opts.retryFailedItems === false ? 1 : 2;
+    for (let attempt = 0; attempt < maxAttempts && !succeeded; attempt++) {
       try {
         await opts.worker(item, controller.signal);
         succeeded = true;
