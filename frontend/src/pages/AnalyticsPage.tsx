@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -28,8 +28,8 @@ import { StatCard } from '@/components/analytics/StatCard';
 import { BarList, type BarListItem } from '@/components/analytics/BarList';
 import { preferredLocale, translate } from '@/lib/locale';
 import { Histogram, type HistogramBucket } from '@/components/analytics/Histogram';
-import { apiErrorText } from '@/lib/api';
-import { serverAnalyticsScopeLabel, useServerProjectExamples } from '@/lib/serverProjectExamples';
+import { apiErrorText, projectsApi, type ProjectAnalytics } from '@/lib/api';
+import { useServerProjectExamples } from '@/lib/serverProjectExamples';
 
 const NO_FILTERS: ExampleFilters = {};
 const PAGE = { offset: 0, limit: 100000 };
@@ -97,6 +97,22 @@ export function AnalyticsPage() {
   const locale = preferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
   const server = useServerProjectExamples(projectId);
+  const [projectTotals, setProjectTotals] = useState<
+    | { projectId: string; status: 'loading' }
+    | { projectId: string; status: 'ready'; data: ProjectAnalytics }
+    | { projectId: string; status: 'error'; error: unknown }
+    | null
+  >(null);
+  useEffect(() => {
+    if (server.status !== 'ready' || !projectId) return;
+    let active = true;
+    setProjectTotals({ projectId, status: 'loading' });
+    void projectsApi.analytics(projectId).then(
+      (data) => { if (active) setProjectTotals({ projectId, status: 'ready', data }); },
+      (error: unknown) => { if (active) setProjectTotals({ projectId, status: 'error', error }); },
+    );
+    return () => { active = false; };
+  }, [projectId, server.status]);
   const localMode = server.status === 'not-found';
   const localData = useFilteredExamples(projectId, NO_FILTERS, PAGE, localMode);
   const data = server.status === 'ready'
@@ -239,11 +255,25 @@ export function AnalyticsPage() {
       if (type === 'sft' || type === 'preference' || type === 'kto' || type === 'rl') typeCounts[type] += 1;
       statusCounts[row.status] = (statusCounts[row.status] ?? 0) + 1;
     }
+    const totals = projectTotals && projectTotals.projectId === projectId ? projectTotals : { projectId: projectId ?? '', status: 'loading' as const };
     return <div className="h-full overflow-y-auto"><div className="mx-auto flex max-w-[1200px] flex-col gap-4 p-6">
       <header><h1 className="text-lg font-semibold text-ink">{translate(locale, 'pageAnalytics')}</h1><p className="mt-0.5 text-[13px] text-ink-dim">{translate(locale, 'analyticsIntro')}</p></header>
-      <p role="status" className="rounded border border-hairline bg-surface-2 p-3 text-sm text-ink-dim">{serverAnalyticsScopeLabel(locale, server.rows.length)}</p>
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4"><StatCard label={locale === 'ru' ? 'Записей на странице' : 'Records on page'} value={fmtNum(server.rows.length)} /><StatCard label={locale === 'ru' ? 'Статус: черновик' : 'Draft status'} value={fmtNum(statusCounts.draft ?? 0)} /><StatCard label={locale === 'ru' ? 'Статус: проверка' : 'Review status'} value={fmtNum(statusCounts.review ?? 0)} /><StatCard label={locale === 'ru' ? 'Статус: готово' : 'Ready status'} value={fmtNum(statusCounts.ready ?? 0)} /></section>
-      <section className="rounded border border-hairline bg-surface-2 p-4"><h2 className="mb-3 text-sm font-semibold">{locale === 'ru' ? 'Тип записей на странице' : 'Types on page'}</h2><div className="grid grid-cols-2 gap-3">{DATASET_TYPES.map((type) => <div key={type} className="flex justify-between text-sm"><TypeBadge type={type} /><span className="font-mono tabular-nums">{fmtNum(typeCounts[type])}</span></div>)}</div></section>
+      <section aria-busy={totals.status === 'loading'} className="rounded border border-hairline bg-surface-2 p-4">
+          <h2 className="text-sm font-semibold text-ink">{translate(locale, 'projectTotals')}</h2>
+          <p className="mt-1 text-[13px] text-ink-dim">{translate(locale, 'projectTotalsHelp')}</p>
+          {totals.status === 'loading' && <p role="status" className="mt-3 text-sm text-ink-dim">{translate(locale, 'loadingProjectTotals')}</p>}
+          {totals.status === 'error' && <p role="alert" className="mt-3 text-sm text-danger">{apiErrorText(totals.error, locale)}</p>}
+          {totals.status === 'ready' && (totals.data.total === 0 ? <p role="status" className="mt-3 text-sm text-ink-dim">{translate(locale, 'projectTotalsEmpty')}</p> : <>
+            <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatCard label={translate(locale, 'activeProjectRecords')} value={fmtNum(totals.data.total)} />
+              {(['draft', 'review', 'ready'] as const).map((status) => <StatCard key={status} label={translate(locale, `analyticsStatus_${status}`)} value={fmtNum(totals.data.by_status[status] ?? 0)} />)}
+            </div>
+            <div className="mt-4 border-t border-hairline pt-3"><h3 className="mb-2 text-xs font-semibold text-ink-dim">{translate(locale, 'projectTotalsByType')}</h3><div className="grid grid-cols-2 gap-3">{DATASET_TYPES.map((type) => <div key={type} className="flex justify-between text-sm"><TypeBadge type={type} /><span className="font-mono tabular-nums">{fmtNum(totals.data.by_type[type] ?? 0)}</span></div>)}</div></div>
+          </>)}
+      </section>
+      <p role="status" className="rounded border border-hairline bg-surface-2 p-3 text-sm text-ink-dim">{translate(locale, 'analyticsPageScope').replace('{count}', fmtNum(server.rows.length))}</p>
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4"><StatCard label={translate(locale, 'recordsOnPage')} value={fmtNum(server.rows.length)} /><StatCard label={translate(locale, 'analyticsStatus_draft')} value={fmtNum(statusCounts.draft ?? 0)} /><StatCard label={translate(locale, 'analyticsStatus_review')} value={fmtNum(statusCounts.review ?? 0)} /><StatCard label={translate(locale, 'analyticsStatus_ready')} value={fmtNum(statusCounts.ready ?? 0)} /></section>
+      <section className="rounded border border-hairline bg-surface-2 p-4"><h2 className="mb-3 text-sm font-semibold">{translate(locale, 'typesOnPage')}</h2><div className="grid grid-cols-2 gap-3">{DATASET_TYPES.map((type) => <div key={type} className="flex justify-between text-sm"><TypeBadge type={type} /><span className="font-mono tabular-nums">{fmtNum(typeCounts[type])}</span></div>)}</div></section>
       {server.nextCursor && <Button variant="outline" onClick={server.loadMore} disabled={server.loadingMore}>{server.loadingMore ? (locale === 'ru' ? 'Загрузка…' : 'Loading…') : (locale === 'ru' ? 'Загрузить следующую страницу' : 'Load next page')}</Button>}
     </div></div>;
   }

@@ -131,6 +131,12 @@ export type BulkOperation = 'tags' | 'split' | 'trash';
 export type BulkConversationResult = { id: string; state: 'updated' | 'skipped'; reason_code: string | null; current_version: number | null };
 export type BulkConversationsResponse = { results: BulkConversationResult[]; updated: number; skipped: number };
 
+export type ProjectAnalytics = {
+  total: number;
+  by_status: Record<string, number>;
+  by_type: Record<string, number>;
+};
+
 export const conversationsApi = {
   list(projectId: string, params: { cursor?: string | null; limit?: number; status?: ConversationStatus; q?: string; include_trash?: boolean } = {}) {
     return apiRequest<CursorPage<ServerConversationSummary>>(`/projects/${encodeURIComponent(projectId)}/conversations${cursorParams(params)}`);
@@ -200,6 +206,7 @@ export const projectsApi = {
     return apiRequest<CursorPage<ProjectSummary>>(`/projects${cursorParams({ cursor, limit })}`);
   },
   get(id: string) { return apiRequest<ProjectSummary>(`/projects/${encodeURIComponent(id)}`); },
+  analytics(id: string) { return apiRequest<ProjectAnalytics>(`/projects/${encodeURIComponent(id)}/analytics`); },
   create(input: { name: string; description: string; dataset_type: ProjectSummary['dataset_type']; target_model_id: string }) {
     return apiRequest<ProjectSummary>('/projects', { method: 'POST', body: input });
   },
