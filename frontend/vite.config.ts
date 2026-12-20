@@ -17,6 +17,14 @@ export default defineConfig(({ mode }) => ({
   worker: {
     format: 'es' as const,
   },
+  server: {
+    proxy: {
+      '/api': {
+        target: process.env.CDF_DEV_API_ORIGIN ?? 'http://127.0.0.1:8000',
+        changeOrigin: false,
+      },
+    },
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1500,

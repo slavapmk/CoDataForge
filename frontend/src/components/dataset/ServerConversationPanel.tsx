@@ -138,33 +138,39 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     } catch { setRecoveryDraft(null); }
     let snapshotReady = false;
     let active = true;
-    void acquireConfirmedSnapshot(
-      async () => {
-        const lease = await conversationsApi.acquireLease(projectId, conversation.id, initialLeaseToken);
-        ownedToken.current = lease.lease_token;
-        if (!active || closingRef.current) {
-          await releaseOwned(lease.lease_token);
-          throw new Error('Panel closed');
-        }
-        return lease;
-      },
-      () => conversationsApi.get(projectId, conversation.id) as Promise<ServerConversation<CanonicalData>>,
-      (token) => releaseOwned(token),
-    ).then(({ lease, snapshot }) => {
-      if (!active || closingRef.current) { void releaseOwned(lease.lease_token); return; }
-      snapshotReady = true;
-      const freshData = structuredClone(snapshot.data);
-      latest.current = { data: freshData, status: snapshot.status, version: snapshot.version, token: lease.lease_token };
-      baseline.current = { data: structuredClone(freshData), status: snapshot.status };
-      checkpointFingerprint.current = fingerprint({ data: freshData, status: snapshot.status });
-      setData(freshData); setStatus(snapshot.status); setVersion(snapshot.version); setLeaseToken(lease.lease_token); setLeaseState('held');
-      onSaved(snapshot);
-      window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } }));
-    }).catch((reason: unknown) => {
-      if (!active || closingRef.current) return;
-      if (reason instanceof Error && reason.name === 'SnapshotConflict') setSnapshotConflict(true);
-      else setError({ reason, fallbackKey: 'requestError' });
-      setLeaseState(reason instanceof Error && 'status' in reason && reason.status === 423 ? 'busy' : 'lost');
+    // StrictMode immediately replays effects in development. Defer the request
+    // one microtask so the discarded setup is marked inactive before it can
+    // acquire a lease that races the active setup.
+    queueMicrotask(() => {
+      if (!active) return;
+      void acquireConfirmedSnapshot(
+        async () => {
+          const lease = await conversationsApi.acquireLease(projectId, conversation.id, initialLeaseToken);
+          ownedToken.current = lease.lease_token;
+          if (!active || closingRef.current) {
+            await releaseOwned(lease.lease_token);
+            throw new Error('Panel closed');
+          }
+          return lease;
+        },
+        () => conversationsApi.get(projectId, conversation.id) as Promise<ServerConversation<CanonicalData>>,
+        (token) => releaseOwned(token),
+      ).then(({ lease, snapshot }) => {
+        if (!active || closingRef.current) { void releaseOwned(lease.lease_token); return; }
+        snapshotReady = true;
+        const freshData = structuredClone(snapshot.data);
+        latest.current = { data: freshData, status: snapshot.status, version: snapshot.version, token: lease.lease_token };
+        baseline.current = { data: structuredClone(freshData), status: snapshot.status };
+        checkpointFingerprint.current = fingerprint({ data: freshData, status: snapshot.status });
+        setData(freshData); setStatus(snapshot.status); setVersion(snapshot.version); setLeaseToken(lease.lease_token); setLeaseState('held');
+        onSaved(snapshot);
+        window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } }));
+      }).catch((reason: unknown) => {
+        if (!active || closingRef.current) return;
+        if (reason instanceof Error && reason.name === 'SnapshotConflict') setSnapshotConflict(true);
+        else setError({ reason, fallbackKey: 'requestError' });
+        setLeaseState(reason instanceof Error && 'status' in reason && reason.status === 423 ? 'busy' : 'lost');
+      });
     });
     const heartbeat = window.setInterval(() => {
       const token = latest.current.token;
