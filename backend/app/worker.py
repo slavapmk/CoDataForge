@@ -1,12 +1,14 @@
 import json
 import os
 import time
+from uuid import uuid4
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import event, select, text, update
+from sqlalchemy.orm import sessionmaker
 
-from app.db import SessionLocal
+from app.db import SessionLocal, engine
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, Project, ProjectMember, ProjectShare, UserSession, User
 from app.exporters import write_bundle, validate as validate_export_format
 from app.schemas import validate_conversation_data
@@ -33,6 +35,7 @@ def export_project_info(project_id: str, options: dict) -> dict:
 
 def process_one() -> bool:
     artifact = None
+    publishing = False
     with SessionLocal() as db:
         row = db.scalar(select(BackgroundJob).where(BackgroundJob.state == "queued").order_by(BackgroundJob.created_at).with_for_update(skip_locked=True).limit(1))
         if row is None:
@@ -48,7 +51,7 @@ def process_one() -> bool:
         fmt = options.get("format", "jsonl")
         dataset_type = options.get("dataset_type", "sft")
         validate_export_format(fmt, dataset_type)
-        artifact = output_root() / f"{job_id}.{fmt}"
+        artifact = output_root() / f"{job_id}-{uuid4().hex}.{fmt}"
         with SessionLocal() as db:
             total = db.query(JobSnapshotItem).filter(JobSnapshotItem.job_id == job_id).count()
 
@@ -86,8 +89,9 @@ def process_one() -> bool:
         project_info = export_project_info(project_id, options)
         extension, warnings = write_bundle(snapshot_rows(), fmt, dataset_type, options, project_info, artifact)
         if extension != fmt:
-            artifact.rename(output_root() / f"{job_id}.{extension}")
-            artifact = output_root() / f"{job_id}.{extension}"
+            renamed = artifact.with_suffix(f".{extension}")
+            artifact.rename(renamed)
+            artifact = renamed
         with SessionLocal() as db:
             live = db.get(BackgroundJob, job_id)
             if not live or live.state != "running":
@@ -116,11 +120,12 @@ def process_one() -> bool:
             live.state, live.progress, live.artifact_path = "succeeded", 100, str(artifact)
             live.report = {**(live.report or {}), "warnings": warnings}
             live.finished_at = live.updated_at = datetime.now(timezone.utc)
+            # A lost commit response is ambiguous. Keep this attempt's file
+            # in case the succeeded row was committed by PostgreSQL.
+            publishing = True
             db.commit()
     except Exception as exc:
-        if kind == "export":
-            fmt = (options or {}).get("format", "jsonl")
-            (output_root() / f"{job_id}.{fmt}").unlink(missing_ok=True)
+        if kind == "export" and not publishing:
             if artifact is not None:
                 artifact.unlink(missing_ok=True)
                 Path(str(artifact).rsplit(".", 1)[0] + ".zip").unlink(missing_ok=True)
@@ -203,14 +208,46 @@ def process_import(job_id: str, project_id: str, user_id: str, session_id: str, 
     path.unlink(missing_ok=True)
 
 
+# One session-level PostgreSQL lock protects recovery and every worker DB
+# transaction. Reserve this key for the CoDataForge background consumer.
+WORKER_LOCK_KEY = 0x434446574F524B52
+
+
 def run_forever() -> None:
-    with SessionLocal() as db:
-        db.execute(update(BackgroundJob).where(BackgroundJob.state == "running").values(state="queued", progress=0))
-        db.commit()
+    global SessionLocal
+    if engine.dialect.name != "postgresql":
+        raise RuntimeError("The background worker requires PostgreSQL")
+
     while True:
-        cleanup_expired()
-        if not process_one():
-            time.sleep(1)
+        connection = engine.connect()
+        acquired = connection.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": WORKER_LOCK_KEY})
+        connection.commit()
+        if acquired:
+            break
+        connection.close()
+        time.sleep(1)
+
+    # All sessions use the lock-owning connection. If it dies, a checkout must
+    # never reconnect silently: the advisory lock belonged to the old session.
+    def reject_reconnect(*_args):
+        raise RuntimeError("Worker database connection lost; restart required")
+
+    event.listen(engine, "checkout", reject_reconnect)
+    original_session_local = SessionLocal
+    SessionLocal = sessionmaker(bind=connection, expire_on_commit=False)
+    try:
+        with SessionLocal() as db:
+            db.execute(update(BackgroundJob).where(BackgroundJob.state == "running").values(state="queued", progress=0))
+            db.commit()
+        while True:
+            cleanup_expired()
+            if not process_one():
+                time.sleep(1)
+    finally:
+        connection.invalidate()
+        connection.close()
+        event.remove(engine, "checkout", reject_reconnect)
+        SessionLocal = original_session_local
 
 
 def cleanup_expired() -> None:

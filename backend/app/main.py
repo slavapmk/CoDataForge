@@ -1320,7 +1320,7 @@ def download_job_artifact(job_id: str, share_token: str | None = Header(default=
         row.artifact_path = None
         db.commit()
         raise HTTPException(404, detail={"code": "ARTIFACT_EXPIRED", "message": "Artifact expired"})
-    return FileResponse(row.artifact_path, filename=Path(row.artifact_path).name)
+    return FileResponse(row.artifact_path, filename=f"{job_id}{Path(row.artifact_path).suffix}")
 
 
 @app.post("/api/v1/projects/{project_id}/uploads", response_model=UploadOut, status_code=201, tags=["jobs"])

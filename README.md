@@ -31,7 +31,7 @@ Completed export files expire after 24 hours. Staged uploads that were never acc
 
 ## API and jobs
 
-OpenAPI is served at `/api/v1/openapi.json`; interactive API docs are at `/api/v1/docs`. The API can run independently with `uvicorn app.main:app --host 127.0.0.1 --port 8000` from `backend/` after installing `requirements.txt` and running `alembic upgrade head`. Run a worker separately with `python -m app.worker`.
+OpenAPI is served at `/api/v1/openapi.json`; interactive API docs are at `/api/v1/docs`. The API can run independently with `uvicorn app.main:app --host 127.0.0.1 --port 8000` from `backend/` after installing `requirements.txt` and running `alembic upgrade head`. Run a worker separately with `python -m app.worker`. Workers require a direct PostgreSQL connection or a session-pooling proxy. Only one worker consumes jobs at a time; other replicas wait for its database session lock and recover interrupted jobs after that session ends. Before the first deployment of this worker version, stop all older workers, because they do not honor the lock. The shared job volume must be accessible to the API and every worker replica.
 
 Import currently accepts JSONL records whose objects contain a `messages` array. Valid rows are imported independently. Error details are stored by row number, paged in the API, and streamed in the full report download. Export requests validate against the DataForge framework/type matrix and use an immutable accepted snapshot. Framework exports are ZIP bundles with transformed data, metadata, format configs or scripts where DataForge supplies them, and a structured loss report. Check the referenced trainer version and selected model template before training.
 
