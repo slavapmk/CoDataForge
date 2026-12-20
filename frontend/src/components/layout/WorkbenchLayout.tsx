@@ -13,16 +13,27 @@ import { TopBar } from '@/components/layout/TopBar';
 import { PresenceIndicator } from '@/components/layout/PresenceIndicator';
 import { projectsApi, type ProjectSummary } from '@/lib/api';
 import { useUndoStore } from '@/lib/undo';
+import { useUiStore } from '@/lib/store';
 import type { Project } from '@/engine/types';
 import { ApiError } from '@/lib/api';
 import { getActiveShareToken, setShareLoginRequired } from '@/lib/shareContext';
 import { DatasetLeaveNavigationContext, type DatasetLeaveHandler } from '@/components/layout/datasetLeaveNavigation';
+import { projectResourceForRoute } from '@/components/layout/projectRouteState';
 
 export function WorkbenchLayout() {
   const { projectId } = useParams<{ projectId: string }>();
-  const [project, setProject] = useState<Project | undefined>();
-  const [projectRole, setProjectRole] = useState<ProjectSummary['my_role']>();
-  const [notFound, setNotFound] = useState(false);
+  const [loadedProject, setLoadedProject] = useState<{
+    id: string;
+    project?: Project;
+    role?: ProjectSummary['my_role'];
+    notFound?: boolean;
+  }>();
+  // Keep the result bound to the route that requested it. Until the next
+  // project's response arrives, never render the previous project's chrome.
+  const projectState = projectResourceForRoute(projectId, loadedProject);
+  const project = projectState?.project;
+  const projectRole = projectState?.role;
+  const notFound = projectState?.notFound ?? false;
   const [authEpoch, setAuthEpoch] = useState(0);
   const datasetLeaveHandler = useRef<DatasetLeaveHandler | null>(null);
   const leaveNavigation = useMemo(() => ({ register: (handler: DatasetLeaveHandler | null) => { datasetLeaveHandler.current = handler; }, request: (proceed: () => void) => datasetLeaveHandler.current ? datasetLeaveHandler.current(proceed) : proceed() }), []);
@@ -30,14 +41,12 @@ export function WorkbenchLayout() {
   useEffect(() => {
     let active = true;
     if (!projectId) return;
-    setNotFound(false);
     void projectsApi.get(projectId).then((item: ProjectSummary) => {
-      if (active) setProject({ id: item.id, name: item.name, description: item.description, datasetType: item.dataset_type === 'dpo' ? 'preference' : item.dataset_type, targetModelId: item.target_model_id || null, createdAt: Date.parse(item.created_at), updatedAt: Date.parse(item.updated_at) });
-      if (active) setProjectRole(item.my_role);
+      if (active) setLoadedProject({ id: projectId, project: { id: item.id, name: item.name, description: item.description, datasetType: item.dataset_type === 'dpo' ? 'preference' : item.dataset_type, targetModelId: item.target_model_id || null, createdAt: Date.parse(item.created_at), updatedAt: Date.parse(item.updated_at) }, role: item.my_role });
     }).catch((reason: unknown) => {
       if (!active) return;
       if (reason instanceof ApiError && reason.status === 401 && getActiveShareToken()) { setShareLoginRequired(true); return; }
-      setNotFound(true);
+      setLoadedProject({ id: projectId, notFound: true });
     });
     return () => { active = false; };
   }, [projectId, authEpoch]);
@@ -46,6 +55,16 @@ export function WorkbenchLayout() {
   // changes and when the workbench unmounts.
   useEffect(() => {
     return () => useUndoStore.getState().clear();
+  }, [projectId]);
+
+  // UI selections and drafts are scoped to a project even though the store is
+  // shared by the app shell.
+  useEffect(() => {
+    const ui = useUiStore.getState();
+    ui.clearSelection();
+    ui.setInspectorId(null);
+    ui.setInspectorDirty(false);
+    ui.setCommandPaletteOpen(false);
   }, [projectId]);
 
   // Projects are loaded and the id is not among them → friendly dead end.
@@ -81,10 +100,10 @@ export function WorkbenchLayout() {
     <div className="flex h-screen overflow-hidden">
       <NavRail canManageShares={projectRole === 'owner' || projectRole === 'co_owner'} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar project={project} />
-        <PresenceIndicator projectId={project.id} />
+        <TopBar key={project.id} project={project} />
+        <PresenceIndicator key={project.id} projectId={project.id} />
         <main className="min-h-0 flex-1 overflow-hidden">
-          <Outlet />
+          <Outlet key={project.id} />
         </main>
       </div>
     </div>
