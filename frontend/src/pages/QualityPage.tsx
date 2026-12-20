@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ShieldCheck, Upload } from 'lucide-react';
 import { useProject, useProjectCounts } from '@/lib/hooks';
@@ -22,7 +22,11 @@ export function QualityPage() {
   const [selected, setSelected] = useState<{ projectId: string; id: string; state: 'loading' | 'ready' | 'error'; conversation?: ServerConversation } | null>(null);
   const [analytics, setAnalytics] = useState<ProjectAnalytics | null>(null);
   const [analyticsError, setAnalyticsError] = useState(false);
-  const [scan, setScan] = useState<{ state: 'idle' | 'running' | 'done' | 'error'; loaded: number; total: number; groups: ServerDuplicate[] }>({ state: 'idle', loaded: 0, total: 0, groups: [] });
+  const [scan, setScan] = useState<{ state: 'idle' | 'running' | 'done' | 'error'; loaded: number; total: number; groups: ServerDuplicate[]; incomplete?: boolean; limit?: string }>({ state: 'idle', loaded: 0, total: 0, groups: [] });
+  const scanController = useRef<AbortController | null>(null);
+  const currentProjectId = useRef(projectId);
+  currentProjectId.current = projectId;
+  useEffect(() => () => { scanController.current?.abort(); scanController.current = null; }, [projectId]);
   useEffect(() => { setSelected(null); setAnalytics(null); setAnalyticsError(false); setScan({ state: 'idle', loaded: 0, total: 0, groups: [] }); }, [projectId]);
   useEffect(() => {
     if (server.status !== 'ready' || !projectId) return;
@@ -55,11 +59,18 @@ export function QualityPage() {
   async function runServerScan() {
     if (!projectId || scan.state === 'running') return;
     setScan({ state: 'running', loaded: 0, total: 0, groups: [] });
+    const controller = new AbortController();
+    scanController.current?.abort();
+    scanController.current = controller;
+    const requestedProject = projectId;
+    const isCurrent = () => !controller.signal.aborted && scanController.current === controller && requestedProject === currentProjectId.current;
     try {
-      const groups = await scanServerDuplicates(projectId, (progress) => setScan((current) => ({ ...current, ...progress })));
-      setScan((current) => ({ ...current, state: 'done', groups }));
+      const result = await scanServerDuplicates(requestedProject, (progress) => { if (isCurrent()) setScan((current) => ({ ...current, ...progress })); }, controller.signal);
+      if (isCurrent()) setScan((current) => ({ ...current, state: 'done', groups: result.groups, loaded: result.scanned, incomplete: result.incomplete, limit: result.limit }));
     } catch {
-      setScan((current) => ({ ...current, state: 'error' }));
+      if (isCurrent()) setScan((current) => ({ ...current, state: 'error' }));
+    } finally {
+      if (scanController.current === controller) scanController.current = null;
     }
   }
   if (server.status === 'ready') return <div className="h-full overflow-y-auto"><div className="mx-auto flex max-w-4xl flex-col gap-4 p-6">
@@ -76,9 +87,9 @@ export function QualityPage() {
       <p role="status" className="rounded border border-hairline bg-surface-2 p-3 text-sm text-ink-dim">{locale === 'ru' ? `Показана первая страница: ${server.rows.length} записей. Полные итоги рассчитаны сервером; поиск дублей проходит все страницы.` : `Showing ${server.rows.length} records from the first page. Totals are aggregated by the server; duplicate search scans every page.`}</p>
       <section className="panel">
         <div className="panel-header"><div><h2 className="tech-label">{locale === 'ru' ? 'Точные дубли' : 'Exact duplicates'}</h2><p className="mt-1 text-xs text-ink-faint">{locale === 'ru' ? 'Сравниваются полные данные диалогов; результаты доступны только для просмотра.' : 'Compares full conversation data; results are read-only.'}</p></div><button type="button" className="min-h-10 rounded bg-accent px-3 text-sm text-accent-ink disabled:opacity-60" onClick={() => void runServerScan()} disabled={scan.state === 'running'}>{scan.state === 'running' ? (locale === 'ru' ? 'Сканирование…' : 'Scanning…') : (locale === 'ru' ? 'Найти дубли' : 'Find duplicates')}</button></div>
-        {scan.state === 'running' && <p role="status" className="px-3 py-2 text-sm text-ink-dim">{scan.total ? `${scan.loaded} / ${scan.total}` : (locale === 'ru' ? 'Загружаем страницы…' : 'Loading pages…')}</p>}
-        {scan.state === 'error' && <p role="alert" className="px-3 py-2 text-sm text-danger">{locale === 'ru' ? 'Сканирование не завершилось. Проверьте соединение и повторите.' : 'Scan failed. Check the connection and try again.'}</p>}
-        {scan.state === 'done' && (scan.groups.length === 0 ? <p className="px-3 py-3 text-sm text-ok">{locale === 'ru' ? `Дубли не найдены среди ${scan.total} записей.` : `No duplicates found among ${scan.total} records.`}</p> : <div className="divide-y divide-hairline">{scan.groups.map((group) => <div key={group.ids[0]} className="flex flex-col gap-1 px-3 py-2"><p className="text-sm text-ink">{group.preview}</p><p className="font-mono text-xs text-ink-faint">{group.ids.length} {locale === 'ru' ? 'совпадения' : 'matches'} · {group.ids.join(', ')}</p></div>)}</div>)}
+        {scan.state === 'running' && <p role="status" className="px-3 py-2 text-sm text-ink-dim">{scan.total ? (locale === 'ru' ? `Проверено ${scan.loaded} из ${scan.total} записей` : `Checked ${scan.loaded} of ${scan.total} records`) : (locale === 'ru' ? 'Загрузка страниц…' : 'Loading pages…')}</p>}
+        {scan.state === 'error' && <p role="alert" className="px-3 py-2 text-sm text-danger">{locale === 'ru' ? 'Не удалось выполнить сканирование. Проверьте соединение и повторите попытку.' : 'Scan failed. Check the connection and try again.'}</p>}
+        {scan.state === 'done' && <><p className={`px-3 py-2 text-sm ${scan.incomplete ? 'text-warn' : 'text-ok'}`}>{scan.incomplete ? (locale === 'ru' ? `Сканирование неполное: проверено ${scan.loaded} записей. Достигнут предел ${scan.limit === 'records' ? 'записей' : 'объёма данных'}.` : `Scan incomplete: checked ${scan.loaded} records and reached the ${scan.limit === 'records' ? 'record' : 'data size'} limit.`) : scan.groups.length === 0 ? (locale === 'ru' ? `Дубликаты не найдены среди ${scan.total} записей.` : `No duplicates found among ${scan.total} records.`) : (locale === 'ru' ? `Проверено записей: ${scan.loaded}.` : `Checked ${scan.loaded} records.`)}</p>{scan.groups.length > 0 && <div className="divide-y divide-hairline">{scan.groups.map((group) => <div key={group.ids[0]} className="flex flex-col gap-1 px-3 py-2"><p className="text-sm text-ink">{group.preview}</p><p className="font-mono text-xs text-ink-faint">{group.ids.length} {locale === 'ru' ? 'совпадений' : 'matches'} · {group.ids.join(', ')}</p></div>)}</div>}</>}
       </section>
       <div className="space-y-3">{server.rows.map((row) => <article key={row.id} className="rounded border border-hairline bg-surface-2 p-3"><button type="button" className="min-h-11 text-left text-sm font-medium text-ink underline-offset-2 hover:underline" onClick={() => void openConversation(row.id)}>{row.preview || row.id}</button><p className="text-xs text-ink-faint">{row.type || 'sft'} · {row.status}</p>{selected?.projectId === projectId && selected.id === row.id && (selected.state === 'loading' ? <p role="status" className="mt-2 text-xs">{locale === 'ru' ? 'Загружаем диалог…' : 'Loading conversation…'}</p> : selected.state === 'error' ? <p role="alert" className="mt-2 text-xs text-danger">{locale === 'ru' ? 'Не удалось загрузить диалог.' : 'Could not load conversation.'}</p> : <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap text-xs text-ink-dim">{JSON.stringify(selected.conversation?.data, null, 2)}</pre>)}</article>)}</div>
       {server.nextCursor && <button type="button" className="min-h-11 self-start rounded border border-hairline px-4 text-sm" onClick={server.loadMore} disabled={server.loadingMore}>{server.loadingMore ? (locale === 'ru' ? 'Загружаем…' : 'Loading…') : (locale === 'ru' ? 'Загрузить следующую страницу' : 'Load next page')}</button>}
