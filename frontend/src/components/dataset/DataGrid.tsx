@@ -15,8 +15,9 @@ import { useUiStore } from '@/lib/store';
 import { cn, fmtNum, fmtRelativeTime } from '@/lib/utils';
 import { HeatBadge, TypeBadge } from '@/components/ui/Badge';
 import { Button, buttonVariants } from '@/components/ui/Button';
-import { Checkbox, Spinner } from '@/components/ui/Controls';
+import { Checkbox } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const ROW_HEIGHT = 40;
 const PREVIEW_LEN = 110;
@@ -58,6 +59,7 @@ interface RowProps {
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
   onCheckboxClick: (e: ReactMouseEvent<HTMLButtonElement>, index: number) => void;
+  t: (key: Parameters<typeof translate>[1]) => string;
 }
 
 const Row = memo(function Row({
@@ -69,6 +71,7 @@ const Row = memo(function Row({
   onOpen,
   onToggle,
   onCheckboxClick,
+  t,
 }: RowProps) {
   const preview = buildPreview(e);
   const splitChip = SPLIT_CHIP[e.split];
@@ -102,7 +105,7 @@ const Row = memo(function Row({
           checked={selected}
           onCheckedChange={() => onToggle(e.id)}
           onClick={(ev) => onCheckboxClick(ev, index)}
-          aria-label={`Select row ${index + 1}`}
+          aria-label={t('gridSelectRow').replace('{index}', String(index + 1))}
         />
       </div>
       <div
@@ -118,7 +121,7 @@ const Row = memo(function Row({
         {preview.user ? (
           <span className="text-ink">{preview.user}</span>
         ) : (
-          <span className="italic text-ink-faint">(empty)</span>
+          <span className="italic text-ink-faint">{t('gridEmptyCell')}</span>
         )}
         {preview.assistant && (
           <span className="text-ink-faint"> · {preview.assistant}</span>
@@ -152,10 +155,10 @@ const Row = memo(function Row({
       </div>
       <div role="gridcell" className="flex items-center justify-center gap-1">
         {e.flagged && (
-          <Flag role="img" aria-label="Flagged" className="size-3.5 text-danger" />
+          <Flag role="img" aria-label={t('gridFlagged')} className="size-3.5 text-danger" />
         )}
         {e.reviewed && (
-          <Check role="img" aria-label="Reviewed" className="size-3.5 text-ok" />
+          <Check role="img" aria-label={t('gridReviewed')} className="size-3.5 text-ok" />
         )}
       </div>
       <div role="gridcell" className="truncate font-mono text-[11px] text-ink-faint">
@@ -175,6 +178,8 @@ export interface DataGridProps {
 }
 
 export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: DataGridProps) {
+  const locale = preferredLocale();
+  const t = useCallback((key: Parameters<typeof translate>[1]) => translate(locale, key), [locale]);
   const selection = useUiStore((s) => s.selection);
   const rows = paged?.rows ?? EMPTY_ROWS;
 
@@ -192,13 +197,13 @@ export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: Data
       if (
         id !== activeIdRef.current &&
         useUiStore.getState().inspectorDirty &&
-        !window.confirm('Discard unsaved changes?')
+        !window.confirm(t('gridDiscardUnsaved'))
       ) {
         return;
       }
       onOpen(id);
     },
-    [onOpen],
+    [onOpen, locale],
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -257,8 +262,17 @@ export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: Data
 
   if (!paged) {
     return (
-      <div className="flex min-w-0 flex-1 items-center justify-center">
-        <Spinner />
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="flex min-w-0 flex-1 items-center justify-center"
+      >
+        <span
+          aria-hidden="true"
+          className="inline-block size-4 animate-spin motion-reduce:animate-none rounded-full border-[1.5px] border-hairline-strong border-t-ember-500"
+        />
+        <span className="sr-only">{t('gridLoading')}</span>
       </div>
     );
   }
@@ -268,12 +282,12 @@ export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: Data
       <div className="flex min-w-0 flex-1 items-start justify-center overflow-y-auto p-8">
         <EmptyState
           icon={Inbox}
-          title="No examples yet"
-          description="Import a dataset file or paste raw data to start filling the forge."
+          title={t('gridNoExamples')}
+          description={t('gridNoExamplesHelp')}
           className="w-full max-w-lg animate-rise"
           action={
             <Link to="../import" className={buttonVariants({ variant: 'solid', size: 'sm' })}>
-              Import data
+              {t('gridImportData')}
             </Link>
           }
         />
@@ -284,9 +298,9 @@ export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: Data
   if (paged.total === 0) {
     return (
       <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-8">
-        <p className="text-sm text-ink-dim">No matches. Adjust the filters.</p>
+        <p className="text-sm text-ink-dim">{t('gridNoMatches')}</p>
         <Button size="sm" variant="outline" onClick={onClearFilters}>
-          Clear filters
+          {t('gridClearFilters')}
         </Button>
       </div>
     );
@@ -296,7 +310,7 @@ export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: Data
     <div
       ref={scrollRef}
       role="grid"
-      aria-label="Dataset examples"
+      aria-label={t('gridDatasetExamples')}
       aria-rowcount={rows.length + 1}
       className="min-w-0 flex-1 overflow-auto"
     >
@@ -313,36 +327,36 @@ export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: Data
             checked={allVisibleSelected}
             indeterminate={someVisibleSelected && !allVisibleSelected}
             onCheckedChange={toggleAllVisible}
-            aria-label="Select all visible examples"
+            aria-label={t('gridSelectAll')}
           />
         </div>
         <div role="columnheader" className="tech-label text-right">
           #
         </div>
         <div role="columnheader" className="tech-label">
-          Type
+          {t('gridType')}
         </div>
         <div role="columnheader" className="tech-label">
-          Content
+          {t('gridContent')}
         </div>
         <div role="columnheader" className="tech-label text-right">
-          Turns
+          {t('gridTurns')}
         </div>
         <div role="columnheader" className="tech-label text-right">
-          Tokens
+          {t('gridTokens')}
         </div>
         <div role="columnheader" className="tech-label text-center">
-          Score
+          {t('gridScore')}
         </div>
         <div role="columnheader" className="tech-label text-center">
-          Split
+          {t('gridSplit')}
         </div>
         <div role="columnheader" className="tech-label text-center">
           <span aria-hidden="true">⚑</span>
-          <span className="sr-only">Flags</span>
+          <span className="sr-only">{t('gridFlags')}</span>
         </div>
         <div role="columnheader" className="tech-label">
-          Updated
+          {t('gridUpdated')}
         </div>
       </div>
       <div
@@ -364,6 +378,7 @@ export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: Data
               onOpen={handleOpen}
               onToggle={toggleSelect}
               onCheckboxClick={handleCheckboxClick}
+              t={t}
             />
           );
         })}

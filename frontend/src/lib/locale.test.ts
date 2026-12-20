@@ -2,6 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { localeDictionaryKeys, translate, type Locale } from './locale';
 
 describe('locale dictionaries', () => {
+  it('covers the dataset grid labels and row-count placeholder in both locales', () => {
+    const gridKeys = [
+      'gridLoading', 'gridSelectRow', 'gridEmptyCell', 'gridDiscardUnsaved',
+      'gridNoExamples', 'gridNoExamplesHelp', 'gridImportData', 'gridNoMatches',
+      'gridClearFilters', 'gridDatasetExamples', 'gridSelectAll', 'gridType',
+      'gridContent', 'gridTurns', 'gridTokens', 'gridScore', 'gridSplit',
+      'gridFlags', 'gridUpdated', 'gridFlagged', 'gridReviewed',
+    ] as const;
+
+    for (const locale of ['en', 'ru'] as const) {
+      for (const key of gridKeys) {
+        expect(localeDictionaryKeys(locale), `${locale}.${key}`).toContain(key);
+      }
+      expect(translate(locale, 'gridSelectRow')).toContain('{index}');
+    }
+  });
+
   it('contains a non-empty translation for every key in both supported locales', () => {
     const locales: Locale[] = ['en', 'ru'];
     const englishKeys = [...localeDictionaryKeys('en')].sort();
