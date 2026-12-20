@@ -17,6 +17,19 @@ let api;
 let browser;
 let editorApi;
 let phaseName = 'INITIALIZATION';
+const safeUiState = {
+  navigationComplete: false,
+  appReady: false,
+  listVisible: false,
+  targetVisible: false,
+  panelVisible: false,
+  fieldVisible: false,
+  leaseHeld: false,
+  appHtmlStatus: 0,
+  authMeStatus: 0,
+  projectStatus: 0,
+  conversationListStatus: 0,
+};
 
 try {
   phaseName = 'PLAYWRIGHT_INITIALIZATION';
@@ -99,15 +112,44 @@ try {
   browser = await chromium.launch({ headless: true });
   const sharedContext = await browser.newContext({ storageState: await editorApi.storageState(), locale: 'en-US' });
   const sharedPage = await sharedContext.newPage();
+  observeSafeStatuses(sharedPage, project.id);
   const sharedUrl = `${appUrl}#/p/${project.id}/data?share=${encodeURIComponent(editShare.token)}`;
 
-  phaseName = 'EDIT_LINK_OPENS';
+  phaseName = 'EDIT_LINK_NAVIGATION';
   await sharedPage.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
-  await openRecord(sharedPage, 'Synthetic browser smoke prompt');
+  safeUiState.navigationComplete = true;
+
+  phaseName = 'EDIT_LINK_APP_READY';
+  await sharedPage.getByRole('heading', { name: project.name, exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  safeUiState.appReady = true;
+
+  phaseName = 'EDIT_LINK_LIST_READY';
+  const sharedList = sharedPage.locator('section[aria-label="Conversations"]');
+  await sharedList.waitFor({ state: 'visible', timeout: 15000 });
+  safeUiState.listVisible = true;
+
+  phaseName = 'EDIT_LINK_TARGET_FOUND';
+  const sharedRow = sharedList.locator('button[data-conversation-id]').filter({ hasText: 'Synthetic browser smoke prompt' });
+  await sharedRow.waitFor({ state: 'visible', timeout: 15000 });
+  expect(await sharedRow.count() === 1, phaseName);
+  safeUiState.targetVisible = true;
+
+  phaseName = 'EDIT_LINK_RECORD_SELECT';
+  await sharedRow.click();
+
+  phaseName = 'EDIT_LINK_PANEL_VISIBLE';
   const sharedEditor = sharedPage.locator('aside[aria-label="Conversation editor"]');
-  await sharedEditor.waitFor({ state: 'visible' });
+  await sharedEditor.waitFor({ state: 'visible', timeout: 15000 });
+  safeUiState.panelVisible = true;
+
+  phaseName = 'EDIT_LINK_FIELD_VISIBLE';
   const sharedPrompt = sharedEditor.getByRole('textbox', { name: 'user message content' });
-  await waitForEditorReady(sharedPage, sharedEditor, sharedPrompt, 'EDIT_LINK_FIELD_ENABLED');
+  await sharedPrompt.waitFor({ state: 'visible', timeout: 15000 });
+  safeUiState.fieldVisible = true;
+
+  phaseName = 'EDIT_LINK_LEASE_READY';
+  await waitForEditorReady(sharedPage, sharedEditor, sharedPrompt, phaseName);
+  safeUiState.leaseHeld = true;
 
   const sharedEdit = `Synthetic permitted share edit ${random.slice(0, 12)}`;
   phaseName = 'EDIT_LINK_SAVE';
@@ -172,6 +214,7 @@ try {
   console.log('PASS fixture, permitted edit-link UI save/reopen, owner UI save/reopen, guest view, persisted API checks');
 } catch {
   console.error(`SMOKE_FAILED:${phaseName}`);
+  console.error(`SAFE_DIAGNOSTIC navigation=${safeUiState.navigationComplete} app=${safeUiState.appReady} list=${safeUiState.listVisible} target=${safeUiState.targetVisible} panel=${safeUiState.panelVisible} field=${safeUiState.fieldVisible} lease=${safeUiState.leaseHeld} http_app_html=${safeUiState.appHtmlStatus} http_auth_me=${safeUiState.authMeStatus} http_project=${safeUiState.projectStatus} http_conversation_list=${safeUiState.conversationListStatus}`);
   process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => undefined);
@@ -180,14 +223,31 @@ try {
 }
 
 async function openRecord(page, recordText) {
-  const row = page.getByRole('row').filter({ hasText: recordText });
+  const list = page.locator('section[aria-label="Conversations"]');
+  await list.waitFor({ state: 'visible' });
+  const row = list.locator('button[data-conversation-id]').filter({ hasText: recordText });
   await row.waitFor({ state: 'visible' });
-  expect(await row.count() === 1, 'GRID_TARGET_ROW');
-  const contentCell = row.getByRole('gridcell').nth(3);
-  await contentCell.waitFor({ state: 'visible' });
-  await contentCell.click();
+  expect(await row.count() === 1, 'RECORD_TARGET');
+  await row.click();
   const editor = page.locator('aside[aria-label="Conversation editor"]');
   await editor.waitFor({ state: 'visible' });
+}
+
+function observeSafeStatuses(page, projectId) {
+  page.on('response', (response) => {
+    let pathname;
+    try {
+      pathname = new URL(response.url()).pathname;
+    } catch {
+      return;
+    }
+    const status = response.status();
+    if (!Number.isInteger(status)) return;
+    if (pathname === '/app.html') safeUiState.appHtmlStatus = status;
+    else if (pathname === '/api/v1/auth/me') safeUiState.authMeStatus = status;
+    else if (pathname === `/api/v1/projects/${projectId}`) safeUiState.projectStatus = status;
+    else if (pathname === `/api/v1/projects/${projectId}/conversations`) safeUiState.conversationListStatus = status;
+  });
 }
 
 async function waitForEditorReady(page, editor, field, failurePhase) {
