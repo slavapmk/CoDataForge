@@ -158,3 +158,9 @@ Branch: `task/sft-save-switch`
 - Project palette and Dashboard: normal navigation waits for editor save; real Chromium/PostgreSQL runs verified the Dashboard and same-account palette path, including delayed save and stale project title suppression. Defensive session scoping and request cancellation checked with synthetic mounted tests.
 - Job retries: live PostgreSQL 16.2 returned one receipt per burst of identical export requests (3 x 4), independently confirmed exactly 3 server job rows and HTTP 409 for each changed filter. Import retry and legacy options are covered by targeted functional tests.
 - Export failure responses are limited to public error codes, including historical job rows; import reports and export warnings retain their structured fields.
+
+## Acceptance supplement — confirmation through 2026-12-20
+
+- **GitHub main reference:** the project owner independently confirmed that `main` pointed to `ecce9bc8eb7e25ea44b26602bee467fccaabdaf7` on 2026-12-20. This is owner-provided confirmation; this work did not perform the remote query. It does not establish the remote branch head after that date.
+- **DPO/KTO/RL authoring:** on the exact `ecce9bc8eb7e25ea44b26602bee467fccaabdaf7` source, real Chromium + PostgreSQL 16.2 + API + worker passed normal UI create/edit/close-save/reload-reopen/Ready/JSONL download flows for DPO, KTO and RL. The normal preference default was checked; explicit KTO `false` and the RL answer were preserved. Trainer execution was not performed. These results cover the named ordinary flows, not the full role/error matrix.
+- **Export idempotency:** on `e6dc9a4`, three bursts of four identical export requests each yielded one job per burst. Changing the selected set from Ready to Draft returned HTTP 409. This supplements the already recorded palette and retry evidence; it does not expand it to other job types or filter combinations.
