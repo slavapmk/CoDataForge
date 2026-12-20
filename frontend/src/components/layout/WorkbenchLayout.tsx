@@ -2,7 +2,7 @@
  * The frame every project page lives in: NavRail on the left, TopBar above,
  * page content in a no-overflow main region (pages own their own scroll).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Outlet, useParams } from 'react-router-dom';
 import { CircleAlert } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/Button';
@@ -17,7 +17,6 @@ import { useUiStore } from '@/lib/store';
 import type { Project } from '@/engine/types';
 import { ApiError } from '@/lib/api';
 import { getActiveShareToken, setShareLoginRequired } from '@/lib/shareContext';
-import { DatasetLeaveNavigationContext, type DatasetLeaveHandler } from '@/components/layout/datasetLeaveNavigation';
 import { projectResourceForRoute } from '@/components/layout/projectRouteState';
 
 export function WorkbenchLayout() {
@@ -35,8 +34,6 @@ export function WorkbenchLayout() {
   const projectRole = projectState?.role;
   const notFound = projectState?.notFound ?? false;
   const [authEpoch, setAuthEpoch] = useState(0);
-  const datasetLeaveHandler = useRef<DatasetLeaveHandler | null>(null);
-  const leaveNavigation = useMemo(() => ({ register: (handler: DatasetLeaveHandler | null) => { datasetLeaveHandler.current = handler; }, request: (proceed: () => void) => datasetLeaveHandler.current ? datasetLeaveHandler.current(proceed) : proceed() }), []);
   useEffect(() => { const retry = () => setAuthEpoch((value) => value + 1); window.addEventListener('auth-session-updated', retry); return () => window.removeEventListener('auth-session-updated', retry); }, []);
   useEffect(() => {
     let active = true;
@@ -96,7 +93,6 @@ export function WorkbenchLayout() {
   }
 
   return (
-    <DatasetLeaveNavigationContext.Provider value={leaveNavigation}>
     <div className="flex h-screen overflow-hidden">
       <NavRail canManageShares={projectRole === 'owner' || projectRole === 'co_owner'} />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -107,6 +103,5 @@ export function WorkbenchLayout() {
         </main>
       </div>
     </div>
-    </DatasetLeaveNavigationContext.Provider>
   );
 }

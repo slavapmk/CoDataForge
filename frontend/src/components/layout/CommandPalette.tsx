@@ -35,6 +35,7 @@ import { useUiStore } from '@/lib/store';
 import { authApi } from '@/lib/auth';
 import { useAuthUserId } from '@/components/auth/AuthGate';
 import { useThemePreference } from '@/lib/themePreference';
+import { useDatasetLeaveNavigation } from '@/components/layout/datasetLeaveNavigation';
 import { preferredLocale, translate } from '@/lib/locale';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { cn } from '@/lib/utils';
@@ -93,6 +94,7 @@ export function CommandPalette() {
   const undoStack = useUndoStore((s) => s.undoStack);
   const redoStack = useUndoStore((s) => s.redoStack);
   const navigate = useNavigate();
+  const leaveNavigation = useDatasetLeaveNavigation();
   const match = useMatch('/p/:projectId/*');
   const projectId = match?.params.projectId;
   const [search, setSearch] = useState('');
@@ -116,6 +118,12 @@ export function CommandPalette() {
     handleOpenChange(false);
     action();
   };
+
+  const navigateWithLeaveGuard = (destination: string) => run(() => {
+    const proceed = () => navigate(destination);
+    if (leaveNavigation) leaveNavigation.request(proceed);
+    else proceed();
+  });
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -152,7 +160,7 @@ export function CommandPalette() {
                     key={page.route}
                     value={`nav-${page.route}`}
                     keywords={[page.label]}
-                    onSelect={() => run(() => navigate(`/p/${projectId}/${page.route}`))}
+                    onSelect={() => navigateWithLeaveGuard(`/p/${projectId}/${page.route}`)}
                   >
                     <page.icon aria-hidden="true" />
                     <span>{page.label}</span>
@@ -161,7 +169,7 @@ export function CommandPalette() {
               <PaletteItem
                 value="nav-home"
                 keywords={['home', 'projects']}
-                onSelect={() => run(() => navigate('/'))}
+                onSelect={() => navigateWithLeaveGuard('/')}
               >
                 <House aria-hidden="true" />
                 <span>Home</span>
@@ -169,7 +177,7 @@ export function CommandPalette() {
               <PaletteItem
                 value="nav-settings"
                 keywords={['settings', 'preferences', 'providers', 'api keys']}
-                onSelect={() => run(() => navigate('/settings'))}
+                onSelect={() => navigateWithLeaveGuard('/settings')}
               >
                 <Settings aria-hidden="true" />
                 <span>Settings</span>
@@ -183,7 +191,7 @@ export function CommandPalette() {
                     key={project.id}
                     value={`project-${project.id}`}
                     keywords={[project.name]}
-                    onSelect={() => run(() => navigate(`/p/${project.id}/data`))}
+                    onSelect={() => navigateWithLeaveGuard(`/p/${project.id}/data`)}
                   >
                     <Folder aria-hidden="true" />
                     <span className="truncate">{project.name}</span>
@@ -197,7 +205,7 @@ export function CommandPalette() {
               <PaletteItem
                 value="action-new-project"
                 keywords={['new', 'create', 'project']}
-                onSelect={() => run(() => navigate('/?new=1'))}
+                onSelect={() => navigateWithLeaveGuard('/?new=1')}
               >
                 <Plus aria-hidden="true" />
                 <span>New project</span>

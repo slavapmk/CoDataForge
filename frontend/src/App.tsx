@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@/components/ui/Tooltip';
@@ -19,6 +19,7 @@ import { AuthGate } from '@/components/auth/AuthGate';
 import { ProjectSharesPage } from '@/pages/ProjectSharesPage';
 import { ProjectTrashPage } from '@/pages/ProjectTrashPage';
 import { setActiveShareToken } from '@/lib/shareContext';
+import { DatasetLeaveNavigationContext, type DatasetLeaveHandler } from '@/components/layout/datasetLeaveNavigation';
 
 function captureShareLinkToken(): void {
   if (typeof window === 'undefined') return;
@@ -38,6 +39,11 @@ function captureShareLinkToken(): void {
 export default function App() {
   captureShareLinkToken();
   const theme = useUiStore((s) => s.theme);
+  const datasetLeaveHandler = useRef<DatasetLeaveHandler | null>(null);
+  const leaveNavigation = useMemo(() => ({
+    register: (handler: DatasetLeaveHandler | null) => { datasetLeaveHandler.current = handler; },
+    request: (proceed: () => void) => datasetLeaveHandler.current ? datasetLeaveHandler.current(proceed) : proceed(),
+  }), []);
   useGlobalHotkeys();
 
   useEffect(() => {
@@ -47,23 +53,25 @@ export default function App() {
   return (
     <TooltipProvider>
       <AuthGate>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/trash" element={<ProjectTrashPage />} />
-        <Route path="/p/:projectId" element={<WorkbenchLayout />}>
-          <Route index element={<Navigate to="data" replace />} />
-          <Route path="data" element={<DatasetPage />} />
-          <Route path="import" element={<ImportPage />} />
-          <Route path="generate" element={<GeneratePage />} />
-          <Route path="quality" element={<QualityPage />} />
-          <Route path="analytics" element={<AnalyticsPage />} />
-          <Route path="export" element={<ExportPage />} />
-          <Route path="shares" element={<ProjectSharesPage />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-      <CommandPalette />
+      <DatasetLeaveNavigationContext.Provider value={leaveNavigation}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/trash" element={<ProjectTrashPage />} />
+          <Route path="/p/:projectId" element={<WorkbenchLayout />}>
+            <Route index element={<Navigate to="data" replace />} />
+            <Route path="data" element={<DatasetPage />} />
+            <Route path="import" element={<ImportPage />} />
+            <Route path="generate" element={<GeneratePage />} />
+            <Route path="quality" element={<QualityPage />} />
+            <Route path="analytics" element={<AnalyticsPage />} />
+            <Route path="export" element={<ExportPage />} />
+            <Route path="shares" element={<ProjectSharesPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        <CommandPalette />
+      </DatasetLeaveNavigationContext.Provider>
       <Toaster
         position="bottom-right"
         theme={theme}

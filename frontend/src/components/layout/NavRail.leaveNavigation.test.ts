@@ -14,10 +14,12 @@ function WorkbenchFrame() { return createElement('div', null, createElement(NavR
 function TestLayout({ handler }: { handler: DatasetLeaveHandler }) {
   const value = useMemo(() => ({ register: () => {}, request: handler }), [handler]);
   return createElement(DatasetLeaveNavigationContext.Provider, { value },
-    createElement(Routes, null, createElement(Route, { path: '/p/project', element: createElement(WorkbenchFrame) },
-      createElement(Route, { path: 'data', element: createElement(Destination) }),
-      createElement(Route, { path: 'export', element: createElement(Destination) }),
-    )));
+    createElement(Routes, null,
+      createElement(Route, { path: '/', element: createElement(Destination) }),
+      createElement(Route, { path: '/p/project', element: createElement(WorkbenchFrame) },
+        createElement(Route, { path: 'data', element: createElement(Destination) }),
+        createElement(Route, { path: 'export', element: createElement(Destination) }),
+      )));
 }
 
 describe('NavRail dataset leave navigation with HashRouter', () => {
@@ -55,6 +57,23 @@ describe('NavRail dataset leave navigation with HashRouter', () => {
     const exportLink = host.querySelector<HTMLAnchorElement>('a[aria-label="Export"]');
     await act(async () => exportLink?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })));
     expect(requested).toBe(false);
+  });
+
+  it('keeps the unsaved editor mounted until Dashboard navigation is approved', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    window.location.hash = '#/p/project/data';
+    let proceed: (() => void) | undefined;
+    const handler: DatasetLeaveHandler = (continueNavigation) => { proceed = continueNavigation; };
+    host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
+    await act(async () => root?.render(createElement(HashRouter, null, createElement(TestLayout, { handler }))));
+    const dashboardLink = host.querySelector<HTMLAnchorElement>('a[aria-label="CoDataForge: all projects"]');
+    expect(dashboardLink).not.toBeNull();
+    await act(async () => dashboardLink?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })));
+    expect(window.location.hash).toBe('#/p/project/data');
+    expect(host.textContent).toContain('/p/project/data');
+    await act(async () => proceed?.());
+    expect(window.location.hash).toBe('#/');
+    expect(host.textContent).toContain('/');
   });
 
 });
