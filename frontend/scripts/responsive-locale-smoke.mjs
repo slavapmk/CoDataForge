@@ -84,6 +84,11 @@ async function createFixture(page, locale) {
   assert(job.report?.imported === 2 && job.report?.error_count === 0, `${locale} import reports two synthetic conversations and no errors`);
   const profile = await api(page, 'GET', '/auth/me');
   assert(profile?.user?.locale === locale, `${locale} persisted profile starts in the registered locale`);
+
+  // Registration happened through fetch, outside React. Fully reload so AuthGate
+  // resolves the new session before the matrix starts navigating by hash.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await visible(page.getByRole('heading', { name: 'CoDataForge' }), `${locale} authenticated dashboard after session reload`);
   return { projectId: project.id, projectName, login };
 }
 async function setTheme(page, theme) {
