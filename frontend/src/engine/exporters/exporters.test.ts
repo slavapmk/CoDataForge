@@ -12,6 +12,7 @@ import {
   type ModelInfo,
 } from '@/engine/types';
 import { getModel } from '@/engine/registry';
+import { translateExportWarning } from '@/lib/locale';
 import {
   buildExportBundle,
   bundleToZip,
@@ -284,6 +285,37 @@ describe('jsonl (canonical)', () => {
     expect(data[0]!['messages'][2]['weight']).toBe(1);
     expect(data[1]!['messages'][3]['weight']).toBe(0);
     expect(data[0]!['messages'][1]['weight']).toBeUndefined();
+  });
+
+  it('warns for TRL zero weights but not weight one and keeps canonical weights', () => {
+    const zero = createExample({
+      projectId: PROJECT,
+      type: 'sft',
+      messages: [{ role: 'assistant', content: 'masked', weight: 0 }],
+    });
+    const one = createExample({
+      projectId: PROJECT,
+      type: 'sft',
+      messages: [{ role: 'assistant', content: 'trained', weight: 1 }],
+    });
+    expect(exportDataWarnings([zero], 'sft', 'trl', (code) => code)).toEqual(['TRL_LOSS_MASKS_NOT_APPLIED']);
+    expect(exportDataWarnings([one], 'sft', 'trl', (code) => code)).toEqual([]);
+    expect(translateExportWarning('en', 'TRL_LOSS_MASKS_NOT_APPLIED')).toContain('metadata');
+    expect(translateExportWarning('ru', 'TRL_LOSS_MASKS_NOT_APPLIED')).toContain('метаданные');
+
+    const localTrlBundle = buildExportBundle(
+      [zero, one],
+      makeOptions({ framework: 'trl' }),
+      { ...QWEN, recommendedSeqLen: 256 },
+    );
+    const localTrl = rows(localTrlBundle);
+    expect(localTrl.map((row) => row['messages'][0]['weight'])).toEqual([0, 1]);
+    const localSftScript = localTrlBundle.files.find((file) => file.path === 'train.py')!.content as string;
+    expect(localSftScript).toContain('MAX_LENGTH = 256');
+    expect(localSftScript).toMatch(/max_length=MAX_LENGTH,\s*packing=False/);
+    expect(localSftScript).not.toContain('packing=True');
+    const canonical = rows(buildExportBundle([zero, one], makeOptions({ framework: 'jsonl' }), QWEN));
+    expect(canonical.map((row) => row['messages'][0]['weight'])).toEqual([0, 1]);
   });
 
   it('drops system turns when includeSystem is off', () => {

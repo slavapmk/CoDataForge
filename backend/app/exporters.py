@@ -24,6 +24,7 @@ WARNING_RU = {
     "ALPACA_DPO_REJECTED_DROPPED": "В Alpaca нет полей для пар предпочтений. Отклонённый вариант пропускается, выбранный вариант становится ответом.",
     "KTO_LABEL_MISSING_SKIPPED": "Строка KTO без метки исключена из trainer-экспорта, поскольку trainer требует явную метку true/false.",
     "LOSS_MASKS_DROPPED": "Маски потерь обучения в этом формате не сохраняются.",
+    "TRL_LOSS_MASKS_NOT_APPLIED": "Экспорт TRL сохраняет веса сообщений как метаданные, но стартовый скрипт не применяет weight: 0 как маску потерь.",
     "MODEL_TEMPLATE_REVIEW": "Перед обучением проверьте совместимость конфигурации, шаблона модели и установленной версии тренера.",
     "MULTITURN_COLLAPSED": "Структура диалога с несколькими ходами сворачивается в этом формате.",
     "REASONING_INLINE_OR_DROPPED": "Рассуждение включается в текст или пропускается этим форматом.",
@@ -118,6 +119,10 @@ def _has_masks(*arrays: list[dict[str, Any]]) -> bool:
     return any(message.get("weight") is not None for array in arrays for message in array)
 
 
+def _has_zero_weights(*arrays: list[dict[str, Any]]) -> bool:
+    return any(message.get("weight") == 0 for array in arrays for message in array)
+
+
 def _has_tool_links(*arrays: list[dict[str, Any]]) -> bool:
     return any(message.get("toolCalls") or message.get("tool_calls") or message.get("toolCallId") or message.get("tool_call_id") for array in arrays for message in array)
 
@@ -192,6 +197,8 @@ def _row(ex: dict[str, Any], fmt: str, typ: str, options: dict[str, Any]) -> tup
             if "label" in ex: result["label"] = label
         else:
             result = {"prompt": msg, "answer": answer}
+        if fmt == "trl" and _has_zero_weights(prompt, chosen, rejected, completion):
+            losses.append(("TRL_LOSS_MASKS_NOT_APPLIED", "TRL export retains message weights as metadata, but the generated starter script does not apply weight: 0 as a loss mask."))
         return result, losses
     if fmt == "llama-factory":
         if typ == "sft":
@@ -279,7 +286,7 @@ def _trl_script(fmt: str, typ: str, options: dict[str, Any], validation: bool) -
     if fmt == "trl":
         trainers = {"sft": ("from trl import SFTConfig, SFTTrainer", "SFTTrainer", "SFTConfig"), "dpo": ("from trl import DPOConfig, DPOTrainer", "DPOTrainer", "DPOConfig"), "kto": ("from trl.experimental.kto import KTOConfig, KTOTrainer", "KTOTrainer", "KTOConfig"), "rl": ("from trl import GRPOConfig, GRPOTrainer", "GRPOTrainer", "GRPOConfig")}
         import_line, trainer, config = trainers[typ]
-        arg = "max_length=MAX_LENGTH, packing=True" if typ == "sft" else "max_completion_length=MAX_LENGTH" if typ == "rl" else "max_length=MAX_LENGTH, beta=0.1"
+        arg = "max_length=MAX_LENGTH, packing=False" if typ == "sft" else "max_completion_length=MAX_LENGTH" if typ == "rl" else "max_length=MAX_LENGTH, beta=0.1"
         validation_arg = ', eval_dataset=dataset["validation"]' if validation else ""
         data_files_literal = '{"train": "data/train.jsonl"' + (', "validation": "data/validation.jsonl"' if validation else "") + "}"
         rl_func = 'def reward_exact_answer(completions, answer, **kwargs):\n    rewards = []\n    for completion, expected in zip(completions, answer):\n        text = completion[-1]["content"] if isinstance(completion, list) else str(completion)\n        rewards.append(1.0 if expected and expected in text else 0.0)\n    return rewards\n' if typ == "rl" else ""

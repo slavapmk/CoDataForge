@@ -197,6 +197,36 @@ class ServerExportFormatTests(unittest.TestCase):
         self.assertEqual([line for line in files["data/train.jsonl"].splitlines() if line], [])
         self.assertIn("was skipped", warning["detail_en"])
 
+    def test_trl_mask_warning_requires_zero_weight_and_keeps_weight_metadata(self):
+        for weight in (0, 1):
+            with self.subTest(weight=weight):
+                source = {"id": f"weight-{weight}", "messages": [message("assistant", "answer", weight=weight)]}
+                _, warnings, files = self.export("trl", "sft", [source])
+                codes = {item["code"] for item in warnings}
+                row = json.loads(files["data/train.jsonl"].splitlines()[0])
+                self.assertEqual(row["messages"][0]["weight"], weight)
+                self.assertEqual("TRL_LOSS_MASKS_NOT_APPLIED" in codes, weight == 0)
+                if weight == 0:
+                    warning = next(item for item in warnings if item["code"] == "TRL_LOSS_MASKS_NOT_APPLIED")
+                    self.assertIn("metadata", warning["detail_en"])
+                    self.assertIn("weight: 0", warning["detail_en"])
+                    self.assertIn("метаданные", warning["detail_ru"])
+                    self.assertIn("weight: 0", warning["detail_ru"])
+                _, canonical_warnings, canonical_files = self.export("jsonl", "sft", [source], {"dataset_type": "sft"})
+                canonical = json.loads(canonical_files["jsonl"].splitlines()[0])
+                self.assertEqual(canonical["messages"][0]["weight"], weight)
+                self.assertNotIn("TRL_LOSS_MASKS_NOT_APPLIED", {item["code"] for item in canonical_warnings})
+
+        _, other_format_warnings, _ = self.export("llama-factory", "sft", [{"messages": [message("assistant", "answer", weight=1)]}])
+        self.assertIn("LOSS_MASKS_DROPPED", {item["code"] for item in other_format_warnings})
+
+    def test_trl_sft_script_uses_safe_nonpacked_256_config(self):
+        _, _, files = self.export("trl", "sft", [examples()["sft"]], {"max_length": 256})
+        script = files["train.py"].decode()
+        self.assertIn("MAX_LENGTH = 256", script)
+        self.assertIn("max_length=MAX_LENGTH, packing=False", script)
+        self.assertNotIn("packing=True", script)
+
     def test_missing_rl_answer_is_reported_bilingually(self):
         rl = {"id": "rl-row-3", "messages": [message("user", "Question")]}
         _, rl_warnings, _ = self.export("trl", "rl", [rl])

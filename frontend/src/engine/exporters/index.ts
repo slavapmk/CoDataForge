@@ -86,9 +86,24 @@ export function unsupportedDatasetTypes(framework: FrameworkId): readonly Datase
 }
 
 /** Structural problems that would make preference/RL exports misleading. */
-export function exportDataWarnings(examples: Example[], datasetType: DatasetType, framework?: FrameworkId): string[] {
+export function exportDataWarnings(
+  examples: Example[],
+  datasetType: DatasetType,
+  framework?: FrameworkId,
+  localizeWarning?: (code: string, fallback: string) => string,
+): string[] {
   const selected = examples.filter((example) => example.type === datasetType);
   const count = (predicate: (example: Example) => boolean) => selected.filter(predicate).length;
+  const hasZeroWeight = selected.some((example) =>
+    [...example.messages, ...(example.chosen ?? []), ...(example.rejected ?? []), ...(example.completion ?? [])]
+      .some((message) => message.weight === 0),
+  );
+  const trlMaskWarning = framework === 'trl' && hasZeroWeight
+    ? [localizeWarning?.(
+      'TRL_LOSS_MASKS_NOT_APPLIED',
+      'Message weights are retained as metadata, but the generated TRL starter does not apply weight: 0 as a loss mask.',
+    ) ?? 'Message weights are retained as metadata, but the generated TRL starter does not apply weight: 0 as a loss mask.']
+    : [];
   switch (datasetType) {
     case 'preference': {
       const noChosen = count((example) => !example.chosen?.length);
@@ -96,6 +111,7 @@ export function exportDataWarnings(examples: Example[], datasetType: DatasetType
       return [
         ...(noChosen ? [`${noChosen} DPO example(s) have no chosen response.`] : []),
         ...(noRejected ? [`${noRejected} DPO example(s) have no rejected response.`] : []),
+        ...trlMaskWarning,
       ];
     }
     case 'kto': {
@@ -106,14 +122,18 @@ export function exportDataWarnings(examples: Example[], datasetType: DatasetType
       return [
         ...(noCompletion ? [`${noCompletion} KTO example(s) have no completion.`] : []),
         ...(noLabel ? [`${noLabel} KTO example(s) have no explicit label and will be skipped by this trainer export.`] : []),
+        ...trlMaskWarning,
       ];
     }
     case 'rl': {
       const noAnswer = count((example) => !example.answer?.trim());
-      return noAnswer ? [`${noAnswer} RL example(s) have no answer; the exact-answer reward cannot score them.`] : [];
+      return [
+        ...(noAnswer ? [`${noAnswer} RL example(s) have no answer; the exact-answer reward cannot score them.`] : []),
+        ...trlMaskWarning,
+      ];
     }
     case 'sft':
-      return [];
+      return trlMaskWarning;
   }
 }
 

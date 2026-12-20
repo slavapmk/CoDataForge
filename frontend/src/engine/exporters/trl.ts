@@ -85,7 +85,7 @@ function trainerParts(type: DatasetType): {
         trainerImport: 'from trl import SFTConfig, SFTTrainer',
         configClass: 'SFTConfig',
         trainerClass: 'SFTTrainer',
-        extraConfigArgs: ['max_length=MAX_LENGTH', 'packing=True'],
+        extraConfigArgs: ['max_length=MAX_LENGTH', 'packing=False'],
         extraTrainerArgs: [],
         preamble: '',
       };

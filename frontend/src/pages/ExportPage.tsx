@@ -39,7 +39,7 @@ import { ExportPreview } from '@/components/export/ExportPreview';
 import { ServerExportJobs } from '@/components/export/ServerExportJobs';
 import { useAuthUserId } from '@/components/auth/AuthGate';
 import { projectsApi, type ProjectSummary } from '@/lib/api';
-import { usePreferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate, translateExportWarning } from '@/lib/locale';
 
 const NO_FILTERS: ExampleFilters = {};
 const PAGE = { offset: 0, limit: 250000 };
@@ -145,7 +145,7 @@ export function ExportPage() {
   );
   const skipped = (rows?.length ?? 0) - exported.length;
   const dataWarnings = useMemo(() => {
-    const warnings = exportDataWarnings(exported, exportedType, framework);
+    const warnings = exportDataWarnings(exported, exportedType, framework, (code, fallback) => translateExportWarning(locale, code, fallback));
     const missingKtoLabels = exportedType === 'kto' && framework !== 'jsonl'
       ? exported.filter((example) => example.label === undefined).length
       : 0;
