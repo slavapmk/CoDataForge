@@ -5,6 +5,7 @@ import { ApiError, apiErrorText, conversationsApi, type ConversationHistoryEntry
 import { preferredLocale, translate, type LocaleKey } from '@/lib/locale';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Input';
+import { acquireConfirmedSnapshot, heartbeatConflicts } from './editorSnapshot';
 
 type CanonicalData = { type: 'sft' | 'preference' | 'kto' | 'rl'; messages: Message[]; [key: string]: unknown };
 type PanelError = { reason: unknown; fallbackKey: LocaleKey };
@@ -22,6 +23,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   const [leaseState, setLeaseState] = useState<'acquiring' | 'held' | 'busy' | 'lost'>('acquiring');
   const [saveState, setSaveState] = useState<'saved' | 'pending' | 'saving' | 'error'>('saved');
   const [error, setError] = useState<PanelError | null>(null);
+  const [snapshotConflict, setSnapshotConflict] = useState(false);
   const [recoveryDraft, setRecoveryDraft] = useState<{ data: CanonicalData; status: ConversationStatus; version: number } | null>(null);
   const [history, setHistory] = useState<ConversationHistoryEntry<CanonicalData>[] | null>(null);
   const [idlePrompt, setIdlePrompt] = useState(false);
@@ -87,20 +89,40 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
       const saved = localStorage.getItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
       if (saved) setRecoveryDraft(JSON.parse(saved));
     } catch { setRecoveryDraft(null); }
-    void conversationsApi.acquireLease(projectId, conversation.id, initialLeaseToken).then((lease) => {
-      if (!alive.current) return;
-      setLeaseToken(lease.lease_token); setVersion(lease.version); setLeaseState('held');
+    let snapshotReady = false;
+    void acquireConfirmedSnapshot(
+      () => conversationsApi.acquireLease(projectId, conversation.id, initialLeaseToken),
+      () => conversationsApi.get(projectId, conversation.id) as Promise<ServerConversation<CanonicalData>>,
+      (token) => conversationsApi.releaseLease(projectId, conversation.id, token),
+    ).then(({ lease, snapshot }) => {
+      if (!alive.current) { void conversationsApi.releaseLease(projectId, conversation.id, lease.lease_token).catch(() => undefined); return; }
+      snapshotReady = true;
+      const freshData = structuredClone(snapshot.data);
+      latest.current = { data: freshData, status: snapshot.status, version: snapshot.version, token: lease.lease_token };
+      baseline.current = { data: structuredClone(freshData), status: snapshot.status };
+      checkpointFingerprint.current = fingerprint({ data: freshData, status: snapshot.status });
+      setData(freshData); setStatus(snapshot.status); setVersion(snapshot.version); setLeaseToken(lease.lease_token); setLeaseState('held');
+      onSaved(snapshot);
       window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } }));
     }).catch((reason: unknown) => {
       if (!alive.current) return;
+      if (reason instanceof Error && reason.name === 'SnapshotConflict') setSnapshotConflict(true);
+      else setError({ reason, fallbackKey: 'requestError' });
       setLeaseState(reason instanceof Error && 'status' in reason && reason.status === 423 ? 'busy' : 'lost');
-      setError({ reason, fallbackKey: 'requestError' });
     });
     const heartbeat = window.setInterval(() => {
       const token = latest.current.token;
-      if (!alive.current || idlePromptRef.current || !token) return;
+      if (!alive.current || !snapshotReady || idlePromptRef.current || !token) return;
       void conversationsApi.acquireLease(projectId, conversation.id, token).then((lease) => {
-        if (alive.current) { setLeaseToken(lease.lease_token); setVersion(lease.version); setLeaseState('held'); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } })); }
+        if (!alive.current) return;
+        // A heartbeat can arrive before an already-started save response. Wait for it
+        // before deciding whether the server has advanced independently.
+        void heartbeatConflicts(lease.version, queue.current, () => latest.current.version).then((conflict) => {
+          if (!alive.current || !conflict) return;
+          if (fingerprint({ data: latest.current.data, status: latest.current.status }) !== fingerprint(baseline.current)) preserveDraft();
+          setSnapshotConflict(true); setLeaseState('lost');
+          window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } }));
+        });
       }).catch((reason: unknown) => {
         if (alive.current) { setLeaseState('lost'); setError({ reason, fallbackKey: 'requestError' }); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } })); }
       });
@@ -368,6 +390,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   return <aside ref={panelRef} onPointerDown={noteUserActivity} onKeyDown={handlePanelKeyDown} onInput={noteUserActivity} role={isMobile ? 'dialog' : undefined} aria-modal={isMobile ? true : undefined} tabIndex={isMobile ? -1 : undefined} className="relative w-[min(45vw,620px)] shrink-0 overflow-auto border-l border-hairline bg-surface p-4 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:top-[72px] max-md:z-20 max-md:w-auto max-md:shadow-xl" aria-label={t('conversationEditor')}>
     <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-semibold">{t('conversationEditor')}</h2><p className="text-xs text-ink-faint">v{version} · {leaseState === 'held' ? t('editLock') : leaseState === 'busy' ? t('leaseBusy') : leaseState === 'acquiring' ? t('leaseAcquiring') : t('leaseLost')}</p></div><div className="flex items-center gap-2"><select className="h-8 rounded border border-hairline bg-surface-2 px-2 text-xs" value={status} onChange={(event) => setStatus(event.target.value as ConversationStatus)} disabled={!statusEditable} aria-label={t('conversations')}>{(['draft', 'review', 'ready'] as const).map((value) => <option key={value} value={value}>{t(value)}</option>)}</select><Button data-editor-close={isMobile ? '' : undefined} size="xs" onClick={() => void close()} disabled={closing || idlePrompt || Boolean(idleChoice)}>{closing ? t('saving') : t('close')}</Button></div></header>
     <p className="mb-3 text-xs text-ink-dim" role="status">{saveState === 'saved' ? t('saved') : saveState === 'pending' ? t('unsaved') : saveState === 'saving' ? t('saving') : (locale === 'ru' ? 'Ошибка сохранения' : 'Save failed')}</p>
+    {snapshotConflict && <div role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{locale === 'ru' ? 'Версия разговора изменилась. Редактирование остановлено; скопируйте доступный черновик, закройте панель и откройте её снова для загрузки актуальной версии.' : 'The conversation version changed. Editing has stopped; copy any available draft, close the panel and reopen it to load the current version.'}</div>}
     {error !== null && <div role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{apiErrorText(error.reason, locale, error.fallbackKey)}{saveState === 'error' && <p className="mt-1">{t('saveFailedCopyDraft')}</p>}</div>}
     {recoveryDraft && <div className="mb-3 rounded border border-hairline bg-surface-2 p-2 text-sm"><p>{locale === 'ru' ? 'Найден локальный черновик. Он не применяется автоматически.' : 'A saved local draft is available. It is not applied automatically.'}</p><div className="mt-2 flex gap-2"><Button size="xs" onClick={restoreDraft} disabled={recoveryDraft.version !== version || leaseState !== 'held'}>{t('restoreDraft')}</Button><Button size="xs" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(recoveryDraft.data, null, 2))}>{t('copyDraft')}</Button></div></div>}
     <div className="space-y-3">

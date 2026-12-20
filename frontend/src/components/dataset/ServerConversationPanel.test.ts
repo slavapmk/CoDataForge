@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { conversationsApi } from '@/lib/api';
+import { ServerConversationPanel } from './ServerConversationPanel';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+const snapshot = (version: number, content: string) => ({ id: 'c1', version, status: 'draft' as const, data: { type: 'sft' as const, messages: [{ role: 'user' as const, content }] } });
+const lease = (version: number) => ({ lease_token: 'token', version, expires_at: 'later' });
+let root: Root;
+let host: HTMLDivElement;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  const storage = new Map<string, string>([['codataforge.locale', 'en']]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } });
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }) });
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  host = document.createElement('div'); document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove(); vi.restoreAllMocks(); vi.useRealTimers();
+});
+async function mount() {
+  await act(async () => root.render(createElement(ServerConversationPanel, { projectId: 'p', userId: 'u', canEdit: true, conversation: snapshot(1, 'old') as never, onClose: vi.fn(), onSaved: vi.fn() })));
+}
+function message() { return host.querySelector('textarea[aria-label="user message content"]') as HTMLTextAreaElement; }
+async function edit(value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(message(), value);
+    message().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+describe('ServerConversationPanel snapshot races', () => {
+  it('keeps input disabled until the body fetched after lease acquisition is confirmed', async () => {
+    const acquire = deferred<ReturnType<typeof lease>>();
+    const read = deferred<ReturnType<typeof snapshot>>();
+    vi.spyOn(conversationsApi, 'acquireLease').mockReturnValue(acquire.promise);
+    const get = vi.spyOn(conversationsApi, 'get').mockReturnValue(read.promise as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockResolvedValue(snapshot(3, 'my edit') as never);
+    await mount();
+    expect(message().value).toBe('old'); expect(message().disabled).toBe(true); expect(get).not.toHaveBeenCalled();
+    await act(async () => acquire.resolve(lease(2)));
+    expect(message().disabled).toBe(true);
+    await act(async () => read.resolve(snapshot(2, 'another session saved')));
+    expect(message().value).toBe('another session saved'); expect(message().disabled).toBe(false);
+    expect(host.textContent).toContain('v2');
+    await edit('my edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save.mock.calls[0][2]).toMatchObject({ expected_version: 2, data: snapshot(2, 'my edit').data });
+  });
+
+  it('shows a conflict and releases the lease when the confirmed versions differ', async () => {
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(2));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(3, 'newer') as never);
+    const release = vi.spyOn(conversationsApi, 'releaseLease').mockResolvedValue(undefined);
+    await mount();
+    expect(message().disabled).toBe(true);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('conversation version changed');
+    expect(release).toHaveBeenCalledWith('p', 'c1', 'token');
+  });
+
+  it('preserves a local edit and stops input when a heartbeat reports an independent advance', async () => {
+    const heartbeat = deferred<ReturnType<typeof lease>>();
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValueOnce(lease(1)).mockReturnValueOnce(heartbeat.promise);
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    await mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await edit('unsaved edit');
+    await act(async () => heartbeat.resolve(lease(2)));
+    expect(message().disabled).toBe(true);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('conversation version changed');
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toContain('unsaved edit');
+  });
+
+  it('waits for an in-flight save before judging a heartbeat and ignores a delayed older response', async () => {
+    const firstHeartbeat = deferred<ReturnType<typeof lease>>();
+    const secondHeartbeat = deferred<ReturnType<typeof lease>>();
+    const firstSave = deferred<ReturnType<typeof snapshot>>();
+    const secondSave = deferred<ReturnType<typeof snapshot>>();
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValueOnce(lease(1)).mockReturnValueOnce(firstHeartbeat.promise).mockReturnValueOnce(secondHeartbeat.promise);
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockReturnValueOnce(firstSave.promise as never).mockReturnValueOnce(secondSave.promise as never);
+    await mount();
+    await edit('my first edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][2]).toMatchObject({ expected_version: 1, data: snapshot(1, 'my first edit').data });
+    await act(async () => firstHeartbeat.resolve(lease(2)));
+    expect(message().disabled).toBe(false);
+    await act(async () => firstSave.resolve(snapshot(2, 'my first edit')));
+    expect(host.textContent).toContain('v2'); expect(message().value).toBe('my first edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await edit('my second edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1][2]).toMatchObject({ expected_version: 2, data: snapshot(2, 'my second edit').data });
+    await act(async () => secondSave.resolve(snapshot(3, 'my second edit')));
+    await act(async () => secondHeartbeat.resolve(lease(2)));
+    expect(host.textContent).toContain('v3'); expect(message().value).toBe('my second edit'); expect(message().disabled).toBe(false);
+  });
+});
