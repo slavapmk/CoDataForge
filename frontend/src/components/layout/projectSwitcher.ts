@@ -6,9 +6,9 @@ export const PROJECT_SWITCHER_PAGE_SIZE = 50;
 
 export type ProjectSwitcherProject = Pick<Project, 'id' | 'name' | 'datasetType'>;
 export type ProjectSwitcherState =
-  | { projectId: string | undefined; status: 'loading' }
-  | { projectId: string | undefined; status: 'ready'; source: 'local' | 'server'; projects: ProjectSwitcherProject[] }
-  | { projectId: string; status: 'error'; error: unknown };
+  | { scopeKey: string; projectId: string | undefined; status: 'loading' }
+  | { scopeKey: string; projectId: string | undefined; status: 'ready'; source: 'local' | 'server'; projects: ProjectSwitcherProject[] }
+  | { scopeKey: string; projectId: string; status: 'error'; error: unknown };
 
 class LocalProjectRouteNotFound extends Error {
   constructor() { super('Project is not stored on the server.'); }
@@ -50,19 +50,29 @@ export function isLocalProjectFallbackError(error: unknown): boolean {
   return error instanceof LocalProjectRouteNotFound;
 }
 
-export function projectSwitcherStateForRoute(
-  routeProjectId: string | undefined,
+export function projectSwitcherScopeKey(
+  projectId: string | undefined,
+  accountEpoch: string,
+  serverEnabled: boolean,
+): string {
+  return JSON.stringify([projectId ?? null, accountEpoch, serverEnabled]);
+}
+
+export function projectSwitcherStateForScope(
+  scopeKey: string,
+  projectId: string | undefined,
   state: ProjectSwitcherState,
 ): ProjectSwitcherState {
-  return state.projectId === routeProjectId ? state : { projectId: routeProjectId, status: 'loading' };
+  return state.scopeKey === scopeKey ? state : { scopeKey, projectId, status: 'loading' };
 }
 
 export function projectSwitcherProjectsForRoute(
+  scopeKey: string,
   routeProjectId: string | undefined,
   state: ProjectSwitcherState,
   localProjects: ProjectSwitcherProject[],
 ): ProjectSwitcherProject[] {
-  const scoped = projectSwitcherStateForRoute(routeProjectId, state);
+  const scoped = projectSwitcherStateForScope(scopeKey, routeProjectId, state);
   if (scoped.status !== 'ready') return [];
   return scoped.source === 'local' ? localProjects : scoped.projects;
 }
@@ -71,34 +81,36 @@ export function useProjectSwitcherProjects(
   projectId: string | undefined,
   localProjects: ProjectSwitcherProject[],
   serverEnabled: boolean,
+  accountEpoch: string,
 ): { state: ProjectSwitcherState; retry: () => void } {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<ProjectSwitcherState>({ projectId, status: 'loading' });
+  const scopeKey = projectSwitcherScopeKey(projectId, accountEpoch, serverEnabled);
+  const [state, setState] = useState<ProjectSwitcherState>({ scopeKey, projectId, status: 'loading' });
   const localProjectsRef = useRef(localProjects);
   localProjectsRef.current = localProjects;
 
   useEffect(() => {
     let active = true;
     if (!projectId || !serverEnabled) {
-      setState({ projectId, status: 'ready', source: 'local', projects: localProjectsRef.current });
+      setState({ scopeKey, projectId, status: 'ready', source: 'local', projects: localProjectsRef.current });
       return () => { active = false; };
     }
 
-    setState({ projectId, status: 'loading' });
+    setState({ scopeKey, projectId, status: 'loading' });
     void loadAuthorizedProjectSwitcherProjects(projectId).then((projects) => {
-      if (active) setState({ projectId, status: 'ready', source: 'server', projects });
+      if (active) setState({ scopeKey, projectId, status: 'ready', source: 'server', projects });
     }).catch((error: unknown) => {
       if (!active) return;
       if (isLocalProjectFallbackError(error)) {
-        setState({ projectId, status: 'ready', source: 'local', projects: localProjectsRef.current });
+        setState({ scopeKey, projectId, status: 'ready', source: 'local', projects: localProjectsRef.current });
       } else {
-        setState({ projectId, status: 'error', error });
+        setState({ scopeKey, projectId, status: 'error', error });
       }
     });
     return () => { active = false; };
-  }, [projectId, serverEnabled, attempt]);
+  }, [scopeKey, projectId, serverEnabled, attempt]);
 
-  const scopedState = projectSwitcherStateForRoute(projectId, state);
+  const scopedState = projectSwitcherStateForScope(scopeKey, projectId, state);
   const currentState = scopedState.status === 'ready' && scopedState.source === 'local'
     ? { ...scopedState, projects: localProjects }
     : scopedState;

@@ -4,7 +4,8 @@ import {
   isLocalProjectFallbackError,
   loadAuthorizedProjectSwitcherProjects,
   projectSwitcherProjectsForRoute,
-  projectSwitcherStateForRoute,
+  projectSwitcherScopeKey,
+  projectSwitcherStateForScope,
   PROJECT_SWITCHER_PAGE_SIZE,
 } from './projectSwitcher';
 
@@ -33,8 +34,9 @@ describe('server project switcher', () => {
       { id: 'server-a', name: 'Alpha', datasetType: 'sft' },
       { id: 'server-b', name: 'Beta', datasetType: 'preference' },
     ]);
-    const visible = projectSwitcherProjectsForRoute('server-a', {
-      projectId: 'server-a', status: 'ready', source: 'server', projects: result,
+    const scopeA = projectSwitcherScopeKey('server-a', 'user-a/session-1/epoch-0', true);
+    const visible = projectSwitcherProjectsForRoute(scopeA, 'server-a', {
+      scopeKey: scopeA, projectId: 'server-a', status: 'ready', source: 'server', projects: result,
     }, [{ id: 'stale-local-project', name: 'Old local project', datasetType: 'sft' }]);
     expect(visible.map((item) => item.id)).toEqual(['server-a', 'server-b']);
   });
@@ -62,16 +64,29 @@ describe('server project switcher', () => {
     expect(isLocalProjectFallbackError(new ApiError(503, {}, 'Unavailable'))).toBe(false);
   });
 
-  it('hides a delayed result when the route changes to a different project', () => {
-    const delayedA = { projectId: 'server-a', status: 'ready' as const, source: 'server' as const, projects: [{ id: 'server-b', name: 'Beta', datasetType: 'sft' as const }] };
-    expect(projectSwitcherStateForRoute('server-b', delayedA)).toEqual({ projectId: 'server-b', status: 'loading' });
-    expect(projectSwitcherProjectsForRoute('server-b', delayedA, [{ id: 'stale-a', name: 'Old A', datasetType: 'sft' }])).toEqual([]);
+  it('hides ready and error snapshots from a previous account/session even on the same route', () => {
+    const scopeA = projectSwitcherScopeKey('server-a', 'user-a/session-1/epoch-0', true);
+    const scopeB = projectSwitcherScopeKey('server-a', 'user-b/session-2/epoch-0', true);
+    const previousReady = { scopeKey: scopeA, projectId: 'server-a', status: 'ready' as const, source: 'server' as const, projects: [{ id: 'secret-project', name: 'Private A', datasetType: 'sft' as const }] };
+    const previousError = { scopeKey: scopeA, projectId: 'server-a', status: 'error' as const, error: new ApiError(503, {}, 'Old session error') };
+    expect(projectSwitcherStateForScope(scopeB, 'server-a', previousReady)).toEqual({ scopeKey: scopeB, projectId: 'server-a', status: 'loading' });
+    expect(projectSwitcherStateForScope(scopeB, 'server-a', previousError)).toEqual({ scopeKey: scopeB, projectId: 'server-a', status: 'loading' });
+    expect(projectSwitcherProjectsForRoute(scopeB, 'server-a', previousReady, [{ id: 'local', name: 'Local', datasetType: 'sft' }])).toEqual([]);
+  });
+
+  it('hides delayed results after the route changes to another project', () => {
+    const scopeA = projectSwitcherScopeKey('server-a', 'user-a/session-1/epoch-0', true);
+    const scopeB = projectSwitcherScopeKey('server-b', 'user-a/session-1/epoch-0', true);
+    const delayedA = { scopeKey: scopeA, projectId: 'server-a', status: 'ready' as const, source: 'server' as const, projects: [{ id: 'server-b', name: 'Beta', datasetType: 'sft' as const }] };
+    expect(projectSwitcherStateForScope(scopeB, 'server-b', delayedA)).toEqual({ scopeKey: scopeB, projectId: 'server-b', status: 'loading' });
+    expect(projectSwitcherProjectsForRoute(scopeB, 'server-b', delayedA, [{ id: 'stale-a', name: 'Old A', datasetType: 'sft' }])).toEqual([]);
   });
 
   it('continues to expose local-only projects when the current project is not on the server', () => {
     const local = [{ id: 'offline', name: 'Offline draft', datasetType: 'sft' as const }];
-    expect(projectSwitcherProjectsForRoute('offline', {
-      projectId: 'offline', status: 'ready', source: 'local', projects: [],
+    const scope = projectSwitcherScopeKey('offline', 'user-a/session-1/epoch-0', true);
+    expect(projectSwitcherProjectsForRoute(scope, 'offline', {
+      scopeKey: scope, projectId: 'offline', status: 'ready', source: 'local', projects: [],
     }, local)).toEqual(local);
   });
 });

@@ -4,7 +4,7 @@
  * dialog chrome is hidden via className so the search input is the first row
  * (keeps the Radix a11y title/description without the visible header).
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Command } from 'cmdk';
 import { useMatch, useNavigate } from 'react-router-dom';
@@ -35,7 +35,7 @@ import { useProjects } from '@/lib/hooks';
 import { useProjectSwitcherProjects } from '@/components/layout/projectSwitcher';
 import { useUiStore } from '@/lib/store';
 import { authApi } from '@/lib/auth';
-import { useAuthUserId } from '@/components/auth/AuthGate';
+import { useAuthSessionId, useAuthUserId } from '@/components/auth/AuthGate';
 import { useThemePreference } from '@/lib/themePreference';
 import { useDatasetLeaveNavigation } from '@/components/layout/datasetLeaveNavigation';
 import { preferredLocale, translate } from '@/lib/locale';
@@ -91,6 +91,14 @@ export function CommandPalette() {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   const userId = useAuthUserId();
+  const sessionId = useAuthSessionId();
+  const [authEpoch, setAuthEpoch] = useState(0);
+  useEffect(() => {
+    const updateSession = () => setAuthEpoch((value) => value + 1);
+    window.addEventListener('auth-session-updated', updateSession);
+    return () => window.removeEventListener('auth-session-updated', updateSession);
+  }, []);
+  const accountEpoch = JSON.stringify([userId, sessionId, authEpoch]);
   const preference = useThemePreference(userId, theme);
   const localProjects = useProjects() ?? [];
   const undoStack = useUndoStore((s) => s.undoStack);
@@ -103,6 +111,7 @@ export function CommandPalette() {
     projectId,
     projectId && !userId ? [] : localProjects,
     Boolean(projectId && userId),
+    accountEpoch,
   );
   const [search, setSearch] = useState('');
 
