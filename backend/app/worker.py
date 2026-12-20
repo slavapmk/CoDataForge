@@ -12,6 +12,7 @@ from app.db import SessionLocal, engine
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, Project, ProjectMember, ProjectShare, UserSession, User
 from app.exporters import write_bundle, validate as validate_export_format
 from app.schemas import validate_conversation_data
+from app.import_errors import public_import_error
 
 
 def output_root() -> Path:
@@ -132,10 +133,15 @@ def process_one() -> bool:
         with SessionLocal() as db:
             live = db.get(BackgroundJob, job_id)
             if live and live.state not in {"cancelled", "succeeded"}:
-                live.state, live.error_code = "failed", str(exc)[:64] or "JOB_FAILED"
+                live.state, live.error_code = "failed", ("JOB_FAILED" if kind == "import" else str(exc)[:64] or "JOB_FAILED")
                 live.finished_at = datetime.now(timezone.utc)
                 db.commit()
     return True
+
+
+class ImportRecordError(Exception):
+    def __init__(self, code: str):
+        self.code = code
 
 
 def process_import(job_id: str, project_id: str, user_id: str, session_id: str, options: dict) -> None:
@@ -166,10 +172,16 @@ def process_import(job_id: str, project_id: str, user_id: str, session_id: str, 
                     path.unlink(missing_ok=True)
                     return
                 try:
-                    item = json.loads(line)
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        raise ImportRecordError("INVALID_JSON") from None
                     if not isinstance(item, dict):
-                        raise ValueError("Expected object with messages array")
-                    validate_conversation_data(item)
+                        raise ImportRecordError("INVALID_STRUCTURE")
+                    try:
+                        validate_conversation_data(item)
+                    except ValueError:
+                        raise ImportRecordError("INVALID_STRUCTURE") from None
                     committed = db.get(JobImportRecord, (job_id, line_no))
                     if committed:
                         imported += 1
@@ -186,14 +198,14 @@ def process_import(job_id: str, project_id: str, user_id: str, session_id: str, 
                     imported += 1
                 except Exception as exc:
                     db.rollback()
-                    message = str(exc)[:200]
+                    error = public_import_error(line_no, exc.code if isinstance(exc, ImportRecordError) else "IMPORT_ERROR")
                     previous_error = db.get(JobReportError, (job_id, line_no))
                     if previous_error is None:
-                        db.add(JobReportError(job_id=job_id, row_number=line_no, code="INVALID_RECORD", message=message))
+                        db.add(JobReportError(job_id=job_id, row_number=line_no, code=error["code"], message=error["message"]))
                         db.flush()
                         error_count += 1
                     if len(errors) < 1000:
-                        errors.append({"row": line_no, "code": "INVALID_RECORD", "message": message})
+                        errors.append(error)
                 job = db.get(BackgroundJob, job_id)
                 job.progress = min(99, int(line_no * 100 / total))
                 job.report = {"imported": imported, "error_count": error_count, "errors": errors}

@@ -19,6 +19,7 @@ from app.auth import create_session, current_session, optional_session, db_sessi
 from app.config import settings
 from app.db import engine, SessionLocal
 from app.exporters import validate as validate_export_format
+from app.import_errors import public_import_error
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, JobReportError, Conversation, ConversationLease, ConversationVersion, Project, ProjectMember, ProjectShare, ProjectPresence, ServerSetting, User, UserSession
 from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, ProjectAnalytics, SessionOut, ShareCreate, ShareOut, UserOut
 
@@ -1176,8 +1177,11 @@ def job_out(row: BackgroundJob) -> JobOut:
     report = dict(row.report or {})
     errors = report.get("errors", [])
     report["error_count"] = report.get("error_count", len(errors))
-    report["errors"] = errors[:100]
-    return JobOut(id=row.id, project_id=row.project_id, kind=row.kind, state=row.state, progress=row.progress, report=report, error_code=row.error_code, created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat(), finished_at=row.finished_at.isoformat() if row.finished_at else None)
+    report["errors"] = [public_import_error(error.get("row"), error.get("code")) for error in errors[:100]] if row.kind == "import" else errors[:100]
+    error_code = row.error_code
+    if row.kind == "import" and error_code not in {None, "ACCESS_REVOKED", "JOB_FAILED"}:
+        error_code = "JOB_FAILED"
+    return JobOut(id=row.id, project_id=row.project_id, kind=row.kind, state=row.state, progress=row.progress, report=report, error_code=error_code, created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat(), finished_at=row.finished_at.isoformat() if row.finished_at else None)
 
 
 def require_job_access(db: Session, row: BackgroundJob, user: User | None, share_token: str | None = None, artifact: bool = False) -> None:
@@ -1373,7 +1377,7 @@ def get_job_report(job_id: str, cursor: int = 0, limit: int = 50, share_token: s
     limit = max(1, min(limit, 100))
     error_count = db.query(JobReportError).filter(JobReportError.job_id == row.id).count()
     page = db.scalars(select(JobReportError).where(JobReportError.job_id == row.id).order_by(JobReportError.row_number).offset(cursor).limit(limit)).all()
-    errors = [{"row": item.row_number, "code": item.code, "message": item.message} for item in page]
+    errors = [public_import_error(item.row_number, item.code) if row.kind == "import" else {"row": item.row_number, "code": item.code, "message": item.message} for item in page]
     next_cursor = cursor + len(page) if cursor + len(page) < error_count else None
     return JobReportPage(error_count=error_count, errors=errors, next_cursor=next_cursor)
 
@@ -1400,7 +1404,7 @@ def download_job_report(job_id: str, share_token: str | None = Header(default=No
                 require_job_access(stream_db, current_job, actor, share_token)
                 count = stream_db.query(JobReportError).filter(JobReportError.job_id == job_id).count()
                 batch = stream_db.scalars(select(JobReportError).where(JobReportError.job_id == job_id).order_by(JobReportError.row_number).offset(offset).limit(500)).all()
-                serialized = [{"row": item.row_number, "code": item.code, "message": item.message} for item in batch]
+                serialized = [public_import_error(item.row_number, item.code) if current_job.kind == "import" else {"row": item.row_number, "code": item.code, "message": item.message} for item in batch]
             if first:
                 imported = (current_job.report or {}).get("imported")
                 summary = (f'"imported":{int(imported)},' if isinstance(imported, int) and imported >= 0 else "")
