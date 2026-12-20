@@ -78,6 +78,55 @@ describe('server export workflow', () => {
     expect(create.mock.calls[1][1].options.statuses).toEqual(['draft', 'review', 'ready']);
   });
 
+  it('persists the accepted receipt once and restores its status and download after reopening', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => 'request-1' });
+    vi.spyOn(jobsApi, 'create').mockResolvedValue(runningJob);
+    vi.spyOn(jobsApi, 'get').mockResolvedValue(readyJob);
+    vi.spyOn(jobsApi, 'artifact').mockResolvedValue(new Blob(['zip']));
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:export');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+
+    await act(async () => root!.render(createElement(ServerExportJobs, { projectId: 'project-1', userId: 'user-1' })));
+    const format = host.querySelector('select')!;
+    await act(async () => {
+      format.value = 'json';
+      format.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const start = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Start server export')!;
+    await act(async () => start.click());
+
+    expect(localStorage.getItem('codataforge.jobs:user-1:project-1')).toBe('["export-1"]');
+    expect(JSON.parse(localStorage.getItem('codataforge.jobs:user-1:project-1:formats')!)).toMatchObject({
+      'export-1': { format: 'json', splitFiles: false },
+    });
+
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    await act(async () => root!.render(createElement(ServerExportJobs, { projectId: 'project-1', userId: 'user-1' })));
+    expect(jobsApi.get).toHaveBeenCalledTimes(1);
+    expect(jobsApi.get).toHaveBeenCalledWith('export-1');
+    expect(host.querySelectorAll('li')).toHaveLength(1);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Ready to download');
+    const download = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Download export')!;
+    await act(async () => download.click());
+    expect(jobsApi.artifact).toHaveBeenCalledWith('export-1');
+    expect(anchorClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads only receipts stored for the active user and project', async () => {
+    localStorage.setItem('codataforge.jobs:user-1:other-project', JSON.stringify(['other-project-job']));
+    localStorage.setItem('codataforge.jobs:user-2:project-1', JSON.stringify(['other-user-job']));
+    localStorage.setItem('codataforge.jobs:user-1:project-1', JSON.stringify(['export-1']));
+    vi.mocked(jobsApi.get).mockResolvedValue(readyJob);
+
+    await act(async () => root!.render(createElement(ServerExportJobs, { projectId: 'project-1', userId: 'user-1' })));
+
+    expect(jobsApi.get).toHaveBeenCalledTimes(1);
+    expect(jobsApi.get).toHaveBeenCalledWith('export-1');
+    expect(host.querySelectorAll('li')).toHaveLength(1);
+  });
+
   it('shows a localized error when starting an export fails', async () => {
     vi.stubGlobal('crypto', { randomUUID: () => 'request-1' });
     vi.spyOn(jobsApi, 'create').mockRejectedValue(new Error('offline'));
