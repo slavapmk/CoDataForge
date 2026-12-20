@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DatasetLoader } from '@/lib/datasetLoader';
+import { useDatasetLeaveNavigation } from '@/components/layout/datasetLeaveNavigation';
 
 type ConversationData = { type: DatasetType; messages: Message[]; [key: string]: unknown };
 type DatasetError = { kind: 'api'; reason: unknown } | { kind: 'key'; key: 'bulkTagsEmpty' };
@@ -21,12 +22,14 @@ export function DatasetPage() {
   const locale = authControls?.locale ?? preferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const { projectId } = useParams<{ projectId: string }>();
+  const leaveNavigation = useDatasetLeaveNavigation();
   const userId = useAuthUserId();
   const [params, setParams] = useSearchParams();
   const [active, setActive] = useState<ServerConversation<ConversationData> | null>(null);
   const [leaveRequest, setLeaveRequest] = useState<{ sequence: number; targetId: string | null } | null>(null);
   const leaveSequence = useRef(0);
   const pendingLeaveAction = useRef<'create' | 'trash' | null>(null);
+  const pendingExternalNavigation = useRef<(() => void) | null>(null);
   const [createdLease, setCreatedLease] = useState<{ id: string; token: string } | null>(null);
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [status, setStatus] = useState<ConversationStatus | ''>((params.get('status') as ConversationStatus) || '');
@@ -119,11 +122,26 @@ export function DatasetPage() {
     pendingLeaveAction.current = null;
     if (action === 'create') void create();
     if (action === 'trash') setShowTrash((value) => !value);
+    const proceed = pendingExternalNavigation.current;
+    pendingExternalNavigation.current = null;
+    proceed?.();
   }
 
   function cancelPendingLeaveAction() {
     pendingLeaveAction.current = null;
+    pendingExternalNavigation.current = null;
   }
+
+  useEffect(() => {
+    if (!leaveNavigation) return;
+    const handler = (proceed: () => void) => {
+      if (!active) { proceed(); return; }
+      pendingExternalNavigation.current = proceed;
+      setLeaveRequest({ sequence: ++leaveSequence.current, targetId: null });
+    };
+    leaveNavigation.register(handler);
+    return () => leaveNavigation.register(null);
+  }, [leaveNavigation, active]);
 
   function toggleSelected(item: ServerConversationSummary, checked: boolean) {
     setSelected((current) => {

@@ -1,9 +1,9 @@
-﻿/**
+/**
  * 64px icon rail on the left edge of the workbench. Fixed width with
  * right-side tooltips (no expand-on-hover, steadier under the pointer).
  * Active page = 2px amber edge bar + amber icon.
  */
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   ChartColumn,
   FolderInput,
@@ -20,6 +20,7 @@ import { Tip } from '@/components/ui/Tooltip';
 import { BrandMark } from '@/components/layout/SiteHeader';
 import { cn } from '@/lib/utils';
 import { preferredLocale } from '@/lib/locale';
+import { useDatasetLeaveNavigation } from '@/components/layout/datasetLeaveNavigation';
 
 const PAGES: { to: string; label: string; icon: LucideIcon }[] = [
   { to: 'data', label: 'Data', icon: Table2 },
@@ -34,6 +35,17 @@ const ITEM =
   'relative flex h-11 w-full items-center justify-center transition-colors duration-100';
 
 export function NavRail({ canManageShares = false }: { canManageShares?: boolean }) {
+  const navigate = useNavigate();
+  const leaveNavigation = useDatasetLeaveNavigation();
+  function guardedClick(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.currentTarget.target === '_blank') return;
+    if (!leaveNavigation) return;
+    const href = event.currentTarget.getAttribute('href');
+    const destination = href?.startsWith('#/') ? href.slice(1) : href;
+    if (!destination) return;
+    event.preventDefault();
+    leaveNavigation.request(() => navigate(destination));
+  }
   const ru = preferredLocale() === 'ru';
   const pages = (canManageShares ? [...PAGES, { to: 'shares', label: 'Share links', icon: Share2 }] : PAGES)
     .map((page) => ({ ...page, label: ru ? ({ data: 'Данные', import: 'Импорт', generate: 'Генерация', quality: 'Проверка качества', analytics: 'Аналитика', export: 'Экспорт', shares: 'Ссылки доступа' } as Record<string, string>)[page.to] : page.label }));
@@ -44,6 +56,7 @@ export function NavRail({ canManageShares = false }: { canManageShares?: boolean
     >
       <Link
         to="/"
+        onClick={guardedClick}
         aria-label={ru ? 'CoDataForge: все проекты' : 'CoDataForge: all projects'}
         className="flex h-12 w-full shrink-0 items-center justify-center border-b border-hairline transition-colors duration-100 hover:bg-surface-2"
       >
@@ -57,6 +70,7 @@ export function NavRail({ canManageShares = false }: { canManageShares?: boolean
                 classNames with .join(' '), which would stringify a function. */}
             <NavLink
               to={page.to}
+              onClick={guardedClick}
               aria-label={page.label}
               className={cn(
                 ITEM,
@@ -81,13 +95,14 @@ export function NavRail({ canManageShares = false }: { canManageShares?: boolean
 
       <div className="flex flex-col gap-0.5 border-t border-hairline py-2">
         <Tip label={ru ? 'Проекты' : 'Home'} side="right">
-          <Link to="/" aria-label={ru ? 'Проекты' : 'Home'} className={cn(ITEM, 'text-ink-dim hover:text-ink')}>
+          <Link to="/" onClick={guardedClick} aria-label={ru ? 'Проекты' : 'Home'} className={cn(ITEM, 'text-ink-dim hover:text-ink')}>
             <House className="size-5" aria-hidden="true" />
           </Link>
         </Tip>
         <Tip label={ru ? 'Настройки' : 'Settings'} side="right">
           <Link
             to="/settings"
+            onClick={guardedClick}
             aria-label={ru ? 'Настройки' : 'Settings'}
             className={cn(ITEM, 'text-ink-dim hover:text-ink')}
           >
