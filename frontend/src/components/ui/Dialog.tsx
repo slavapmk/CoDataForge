@@ -12,11 +12,13 @@ export function DialogContent({
   children,
   title,
   description,
+  closeLabel = 'Close',
   wide,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   title: string;
   description?: string;
+  closeLabel?: string;
   wide?: boolean;
 }) {
   return (
@@ -48,7 +50,7 @@ export function DialogContent({
           </div>
           <DialogPrimitive.Close
             className="rounded-(--radius-control) p-1 text-ink-faint hover:bg-surface-3 hover:text-ink"
-            aria-label="Close"
+            aria-label={closeLabel}
           >
             <X className="size-3.5" />
           </DialogPrimitive.Close>

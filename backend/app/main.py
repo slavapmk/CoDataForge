@@ -21,7 +21,7 @@ from app.db import engine, SessionLocal
 from app.exporters import validate as validate_export_format
 from app.import_errors import public_import_error
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, JobReportError, Conversation, ConversationLease, ConversationVersion, Project, ProjectMember, ProjectShare, ProjectPresence, ServerSetting, User, UserSession
-from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, ExportJobOptions, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, ProjectAnalytics, SessionOut, ShareCreate, ShareOut, UserOut, validate_conversation_data
+from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, ExportJobOptions, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, ProjectOwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, ProjectAnalytics, SessionOut, ShareCreate, ShareOut, UserOut, validate_conversation_data
 
 password_hash = PasswordHash.recommended()
 app = FastAPI(title="CoDataForge API", version="1.0.0", openapi_url="/api/v1/openapi.json", docs_url="/api/v1/docs")
@@ -691,18 +691,17 @@ def remove_member(project_id: str, member_user_id: str, auth=Depends(require_csr
 
 
 @app.post("/api/v1/projects/{project_id}/owner", response_model=ProjectOut, tags=["projects"])
-def transfer_project_owner(project_id: str, data: OwnerTransfer, auth=Depends(require_csrf), db: Session = Depends(db_session)):
+def transfer_project_owner(project_id: str, data: ProjectOwnerTransfer, auth=Depends(require_csrf), db: Session = Depends(db_session)):
     user, _ = auth
-    project = db.get(Project, project_id)
+    project = db.scalar(select(Project).where(Project.id == project_id).with_for_update())
     if not project or project.deleted_at:
         raise HTTPException(404, detail={"code": "PROJECT_NOT_FOUND", "message": "Project not found"})
     if project.owner_id != user.id:
         raise HTTPException(403, detail={"code": "PROJECT_FORBIDDEN", "message": "Only the owner can transfer ownership"})
-    successor = db.scalar(select(User).where(func.lower(User.login) == data.login.lower(), User.active.is_(True)))
-    if not successor:
-        raise HTTPException(404, detail={"code": "USER_NOT_FOUND", "message": "Active account not found"})
-    if successor.id == user.id:
-        return project_result(project, "owner")
+    successor_membership = db.scalar(select(ProjectMember).where(ProjectMember.project_id == project.id, ProjectMember.user_id == data.user_id).with_for_update())
+    successor = db.get(User, data.user_id)
+    if not successor or not successor.active or not successor_membership:
+        raise HTTPException(404, detail={"code": "MEMBER_NOT_FOUND", "message": "Active project member not found"})
     result = db.execute(update(Project).where(Project.id == project.id, Project.owner_id == user.id, Project.version == project.version).values(owner_id=successor.id, version=Project.version + 1, updated_at=datetime.now(timezone.utc)))
     if result.rowcount != 1:
         db.rollback()
@@ -712,9 +711,7 @@ def transfer_project_owner(project_id: str, data: OwnerTransfer, auth=Depends(re
         current_membership.role = "coowner"
     else:
         db.add(ProjectMember(project_id=project.id, user_id=user.id, role="coowner"))
-    successor_membership = db.get(ProjectMember, (project.id, successor.id))
-    if successor_membership:
-        db.delete(successor_membership)
+    db.delete(successor_membership)
     db.commit()
     db.refresh(project)
     return project_result(project, "co_owner")

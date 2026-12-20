@@ -56,7 +56,7 @@ function cookie(name: string): string | undefined {
 export type ApiRequestOptions = Omit<RequestInit, 'body'> & {
   body?: unknown;
   /** Supply only when an operation is explicitly bound to a share link. */
-  shareToken?: string;
+  shareToken?: string | null;
   /** Adds If-Match for optimistic concurrency. */
   version?: number;
   /** Maximum response bytes consumed before JSON parsing. */
@@ -79,7 +79,9 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     if (csrf) headers.set('X-CSRF-Token', csrf);
   }
   const shareScoped = /^\/(projects\/|conversations\/)/.test(path.startsWith('/') ? path : `/${path}`);
-  const shareToken = options.shareToken ?? (shareScoped ? getActiveShareToken() : null);
+  const shareToken = Object.prototype.hasOwnProperty.call(options, 'shareToken')
+    ? options.shareToken
+    : (shareScoped ? getActiveShareToken() : null);
   if (shareToken) headers.set('X-Share-Token', shareToken);
   if (options.version !== undefined) headers.set('If-Match', String(options.version));
 
@@ -245,7 +247,7 @@ export const projectsApi = {
   list(cursor?: string | null, limit = 50, options: Pick<RequestInit, 'signal'> = {}) {
     return apiRequest<CursorPage<ProjectSummary>>(`/projects${cursorParams({ cursor, limit })}`, options);
   },
-  get(id: string, options: Pick<RequestInit, 'signal'> = {}) { return apiRequest<ProjectSummary>(`/projects/${encodeURIComponent(id)}`, options); },
+  get(id: string, options: Pick<RequestInit, 'signal'> & { shareToken?: string | null } = {}) { return apiRequest<ProjectSummary>(`/projects/${encodeURIComponent(id)}`, options); },
   analytics(id: string) { return apiRequest<ProjectAnalytics>(`/projects/${encodeURIComponent(id)}/analytics`); },
   create(input: { name: string; description: string; dataset_type: ProjectSummary['dataset_type']; target_model_id: string }) {
     return apiRequest<ProjectSummary>('/projects', { method: 'POST', body: input });
@@ -259,15 +261,29 @@ export const projectsApi = {
   trash() { return apiRequest<ProjectSummary[]>('/project-trash'); },
   restore(id: string) { return apiRequest<ProjectSummary>(`/project-trash/${encodeURIComponent(id)}/restore`, { method: 'POST', body: {} }); },
   permanentlyDelete(id: string) { return apiRequest<void>(`/projects/${encodeURIComponent(id)}/permanent?confirm=true`, { method: 'DELETE' }); },
-  shares(projectId: string) { return apiRequest<ProjectShare[]>(`/projects/${encodeURIComponent(projectId)}/shares`); },
+  shares(projectId: string) { return apiRequest<ProjectShare[]>(`/projects/${encodeURIComponent(projectId)}/shares`, { shareToken: null }); },
   createShare(projectId: string, input: { label: string; role: 'view' | 'edit'; expires_days: number; allow_export: boolean }) {
-    return apiRequest<ProjectShare>(`/projects/${encodeURIComponent(projectId)}/shares`, { method: 'POST', body: input });
+    return apiRequest<ProjectShare>(`/projects/${encodeURIComponent(projectId)}/shares`, { method: 'POST', body: input, shareToken: null });
   },
   revokeShare(projectId: string, shareId: string) {
-    return apiRequest<void>(`/projects/${encodeURIComponent(projectId)}/shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' });
+    return apiRequest<void>(`/projects/${encodeURIComponent(projectId)}/shares/${encodeURIComponent(shareId)}`, { method: 'DELETE', shareToken: null });
+  },
+  members(projectId: string) {
+    return apiRequest<ProjectMember[]>(`/projects/${encodeURIComponent(projectId)}/members`, { shareToken: null });
+  },
+  addMember(projectId: string, input: { login: string; role: ProjectMemberRole }) {
+    return apiRequest<ProjectMember>(`/projects/${encodeURIComponent(projectId)}/members`, { method: 'POST', body: input, shareToken: null });
+  },
+  removeMember(projectId: string, userId: string) {
+    return apiRequest<void>(`/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE', shareToken: null });
+  },
+  transferOwner(projectId: string, userId: string) {
+    return apiRequest<ProjectSummary>(`/projects/${encodeURIComponent(projectId)}/owner`, { method: 'POST', body: { user_id: userId }, shareToken: null });
   },
 };
 
+export type ProjectMemberRole = 'owner' | 'co_owner' | 'editor' | 'reader';
+export type ProjectMember = { user_id: string; login: string; role: ProjectMemberRole };
 export type ProjectShare = { id: string; project_id: string; label: string; role: 'view' | 'edit'; allow_export: boolean; expires_at: string; revoked_at: string | null; token?: string | null };
 
 export type PresenceEntry = { id: string; user_id: string | null; guest_id: string | null; display_name: string; mode: 'view' | 'edit'; conversation_id: string | null; last_seen_at: string };

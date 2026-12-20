@@ -179,6 +179,10 @@ class OwnerTransfer(BaseModel):
     login: str = Field(min_length=1, max_length=64)
 
 
+class ProjectOwnerTransfer(BaseModel):
+    user_id: str = Field(min_length=1, max_length=128)
+
+
 class ShareCreate(BaseModel):
     label: str = Field(min_length=1, max_length=160)
     role: str = Field(pattern="^(view|edit)$")
