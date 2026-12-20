@@ -14,7 +14,7 @@ import { FileDrop } from '@/components/import/FileDrop';
 import { PasteImport } from '@/components/import/PasteImport';
 import { HfImport } from '@/components/import/HfImport';
 import { DocumentImport } from '@/components/import/DocumentImport';
-import { preferredLocale, translate } from '@/lib/locale';
+import { preferredLocale, translate, type LocaleKey } from '@/lib/locale';
 import { ImportReports } from '@/components/import/ImportReports';
 import { useAuthUserId } from '@/components/auth/AuthGate';
 
@@ -26,6 +26,12 @@ export function ImportPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const [tab, setTab] = useState<ImportTab>('file');
   const [doc, setDoc] = useState<{ text: string; title: string } | null>(null);
+  const sourceHelp: Record<ImportTab, LocaleKey> = {
+    file: 'importSourceHelpFile',
+    paste: 'importSourceHelpPaste',
+    hf: 'importSourceHelpHf',
+    document: 'importSourceHelpDocument',
+  };
 
   // A multi-file drop hands documents up one by one. Keep the first and count
   // the rest; the ref is reset when the user returns to a non-document tab.
@@ -70,6 +76,11 @@ export function ImportPage() {
           </p>
         </header>
 
+        <section className="mt-4 rounded-(--radius-control) border border-hairline bg-surface-2 px-4 py-3" aria-live="polite">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-faint">{translate(locale, 'importSourceLabel')}</p>
+          <p className="mt-1 text-sm text-ink-dim">{translate(locale, sourceHelp[tab])}</p>
+        </section>
+
         <ImportReports key={`${userId}:${projectId}`} userId={userId} projectId={projectId} />
 
         <Tabs
@@ -82,11 +93,11 @@ export function ImportPage() {
           className="animate-rise mt-4"
           style={{ animationDelay: '40ms' }}
         >
-          <TabsList>
-            <TabsTrigger value="file">{translate(locale, 'importFileTab')}</TabsTrigger>
-            <TabsTrigger value="paste">{translate(locale, 'importPasteTab')}</TabsTrigger>
-            <TabsTrigger value="hf">{translate(locale, 'importHfTab')}</TabsTrigger>
-            <TabsTrigger value="document">{translate(locale, 'importDocumentTab')}</TabsTrigger>
+          <TabsList className="grid w-full grid-cols-2 gap-1 sm:inline-flex sm:w-auto sm:grid-cols-none">
+            <TabsTrigger className="min-h-11 px-2 sm:px-3" value="file">{translate(locale, 'importFileTab')}</TabsTrigger>
+            <TabsTrigger className="min-h-11 px-2 sm:px-3" value="paste">{translate(locale, 'importPasteTab')}</TabsTrigger>
+            <TabsTrigger className="min-h-11 px-2 sm:px-3" value="hf">{translate(locale, 'importHfTab')}</TabsTrigger>
+            <TabsTrigger className="min-h-11 px-2 sm:px-3" value="document">{translate(locale, 'importDocumentTab')}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="file" forceMount className="mt-4 data-[state=inactive]:hidden">

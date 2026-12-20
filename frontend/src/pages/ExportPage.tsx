@@ -308,6 +308,15 @@ export function ExportPage() {
           </p>
         </header>
 
+        <ol className="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label={translate(locale, 'exportStepsLabel')}>
+          {(['exportStepFormat', 'exportStepOptions', 'exportStepDownload'] as const).map((key, index) => (
+            <li key={key} className="flex min-h-11 items-center gap-3 rounded-(--radius-control) border border-hairline bg-surface-2 px-3 py-2 text-sm text-ink-dim">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-hairline-strong font-mono text-xs text-accent" aria-hidden="true">{index + 1}</span>
+              <span>{translate(locale, key)}</span>
+            </li>
+          ))}
+        </ol>
+
         <section className="animate-rise" style={rise()}>
           <div className="mb-2 flex items-center justify-between gap-2">
             <h2 className="tech-label">{translate(locale, 'framework')}</h2>
@@ -335,7 +344,7 @@ export function ExportPage() {
               </span>
             ) : (
               <span className="flex items-center gap-1.5 text-xs text-ink-faint">
-                exporting
+                {translate(locale, 'exportingLabel')}
                 <TypeBadge type={exportedType} />
                 <span className="font-mono tabular-nums">{fmtNum(exported.length)}</span>
               </span>
@@ -392,35 +401,31 @@ export function ExportPage() {
         )}
 
         <section
-          className="panel animate-rise flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+          className="panel animate-rise flex flex-col items-stretch gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
           style={rise()}
         >
           <div>
             <p className="text-sm text-ink">
-              Exports <span className="font-mono tabular-nums">{fmtNum(exported.length)}</span>{' '}
-              {TYPE_WORD[exportedType]} example{exported.length === 1 ? '' : 's'}.
-              {skipped > 0 && (
-                <>
-                  {' '}
-                  <span className="font-mono tabular-nums">{fmtNum(skipped)}</span> example
-                  {skipped === 1 ? '' : 's'} of other types {skipped === 1 ? 'is' : 'are'} skipped.
-                </>
-              )}
+              {translate(locale, 'exportExamplesSummary')
+                .replace('{count}', fmtNum(exported.length))
+                .replace('{type}', TYPE_WORD[exportedType])}
+              {skipped > 0 && <> {translate(locale, 'exportSkippedSummary').replace('{count}', fmtNum(skipped))}</>}
             </p>
-            <p className="mt-0.5 font-mono text-xs tabular-nums text-ink-faint">
+            <p className="mt-0.5 text-xs tabular-nums text-ink-faint">
               {tooManyUncounted
-                ? `tokens uncounted for ${fmtNum(storedTokens.missing.length)} examples · compute them in Analytics`
+                ? translate(locale, 'exportTokensUncounted').replace('{count}', fmtNum(storedTokens.missing.length))
                 : totalTokens == null
-                  ? 'counting tokens'
-                  : `about ${fmtNum(totalTokens)} tokens`}
+                  ? translate(locale, 'exportTokensCounting')
+                  : translate(locale, 'exportTokensEstimate').replace('{count}', fmtNum(totalTokens))}
               {data.total > (rows?.length ?? 0) && (
-                <> · packaging first {fmtNum(rows?.length ?? 0)} of {fmtNum(data.total)}</>
+                <> · {translate(locale, 'exportPackagingFirst').replace('{shown}', fmtNum(rows?.length ?? 0)).replace('{total}', fmtNum(data.total))}</>
               )}
             </p>
           </div>
           <Button
             variant="solid"
             size="md"
+            className="min-h-11 w-full sm:w-auto"
             onClick={handleDownload}
             disabled={building || !supported || exported.length === 0}
           >
@@ -429,7 +434,7 @@ export function ExportPage() {
             ) : (
               <Download />
             )}
-            {building ? 'Building zip' : 'Download ZIP'}
+            {translate(locale, building ? 'buildingZip' : 'downloadZip')}
           </Button>
         </section>
       </div>

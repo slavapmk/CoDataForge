@@ -32,4 +32,18 @@ describe('locale dictionaries', () => {
       }
     }
   });
+
+  it('provides source guidance and export steps in both locales', () => {
+    for (const locale of ['en', 'ru'] as const) {
+      for (const key of [
+        'importSourceLabel', 'importSourceHelpFile', 'importSourceHelpPaste',
+        'importSourceHelpHf', 'importSourceHelpDocument', 'exportStepsLabel',
+        'exportStepFormat', 'exportStepOptions', 'exportStepDownload',
+      ] as const) {
+        expect(translate(locale, key), `${locale}.${key}`).not.toBe('');
+      }
+      expect(translate(locale, 'exportExamplesSummary')).toContain('{count}');
+      expect(translate(locale, 'exportSkippedSummary')).toContain('{count}');
+    }
+  });
 });
