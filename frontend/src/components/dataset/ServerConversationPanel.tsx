@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { KeyboardEvent } from 'react';
 import type { Message, ToolDefinition } from '@/engine/types';
 import { ApiError, apiErrorText, conversationsApi, type ConversationHistoryEntry, type ConversationStatus, type ServerConversation } from '@/lib/api';
-import { preferredLocale, translate, type LocaleKey } from '@/lib/locale';
+import { usePreferredLocale, translate, type LocaleKey } from '@/lib/locale';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Input';
 import { acquireConfirmedSnapshot, heartbeatConflicts } from './editorSnapshot';
@@ -13,7 +13,7 @@ type PanelError = { reason: unknown; fallbackKey: LocaleKey };
 type Props = { projectId: string; userId: string | null; canEdit: boolean; conversation: ServerConversation<CanonicalData>; initialLeaseToken?: string; leaveRequest?: { sequence: number; targetId: string | null } | null; onNavigate: (targetId: string | null) => void; onLeaveCancelled?: () => void; onSaved: (saved: ServerConversation<CanonicalData>) => void };
 
 export function ServerConversationPanel({ projectId, userId, canEdit, conversation, initialLeaseToken, leaveRequest, onNavigate, onLeaveCancelled, onSaved }: Props) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
   const panelRef = useRef<HTMLElement | null>(null);

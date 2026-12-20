@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Tip } from '@/components/ui/Tooltip';
 import { useUiStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
-import { preferredLocale, translate } from '@/lib/locale';
+import { setPreferredLocale, usePreferredLocale, translate } from '@/lib/locale';
 import { authApi } from '@/lib/auth';
 import { useAuthControls, useAuthUserId } from '@/components/auth/AuthGate';
 import { AuthUserMenu } from '@/components/auth/AuthUserMenu';
@@ -48,7 +48,7 @@ function navLinkClass(isActive: boolean): string {
 }
 
 export function SiteHeader() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const account = useAuthControls();
   const userId = useAuthUserId();
   const theme = useUiStore((s) => s.theme);
@@ -72,7 +72,7 @@ export function SiteHeader() {
       </Link>
 
       <nav aria-label={locale === 'ru' ? 'Основная навигация' : 'Primary'} className="flex shrink-0 items-center gap-0.5 max-[360px]:gap-0">
-        {!account && <Button size="xs" variant="ghost" className="max-[420px]:min-h-11 max-[420px]:min-w-11" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
+        {!account && <Button size="xs" variant="ghost" className="max-[420px]:min-h-11 max-[420px]:min-w-11" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; setPreferredLocale(next); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
         <NavLink to="/" end className={({ isActive }) => navLinkClass(isActive)}>
           <FolderKanban className="hidden size-4 max-[420px]:block" aria-hidden="true" />
           <span className="max-[420px]:sr-only">{translate(locale, 'projects')}</span>

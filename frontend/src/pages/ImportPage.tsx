@@ -14,14 +14,14 @@ import { FileDrop } from '@/components/import/FileDrop';
 import { PasteImport } from '@/components/import/PasteImport';
 import { HfImport } from '@/components/import/HfImport';
 import { DocumentImport } from '@/components/import/DocumentImport';
-import { preferredLocale, translate, type LocaleKey } from '@/lib/locale';
+import { usePreferredLocale, translate, type LocaleKey } from '@/lib/locale';
 import { ImportReports } from '@/components/import/ImportReports';
 import { useAuthUserId } from '@/components/auth/AuthGate';
 
 type ImportTab = 'file' | 'paste' | 'hf' | 'document';
 
 export function ImportPage() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const userId = useAuthUserId();
   const { projectId } = useParams<{ projectId: string }>();
   const [tab, setTab] = useState<ImportTab>('file');

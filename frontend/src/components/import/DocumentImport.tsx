@@ -31,7 +31,7 @@ import {
   type ProviderSelection,
 } from '@/components/shared/ProviderModelPicker';
 import { ImportPreview } from './ImportPreview';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const STYLE_LABELS: Record<DocGenStyle, string> = {
   qa: 'Q&A',
@@ -54,7 +54,7 @@ export function DocumentImport({
   projectId: string;
   doc: { text: string; title: string } | null;
 }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');

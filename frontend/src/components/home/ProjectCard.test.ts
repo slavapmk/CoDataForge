@@ -12,7 +12,7 @@ vi.mock('@/components/ui/Dialog', () => {
   const Hidden = () => null;
   return { Dialog: Hidden, DialogContent: Hidden, DialogFooter: Hidden };
 });
-vi.mock('@/lib/locale', () => ({ preferredLocale: () => 'en', translate: (_locale: string, key: string) => key }));
+vi.mock('@/lib/locale', () => ({ preferredLocale: () => 'en', usePreferredLocale: () => 'en', translate: (_locale: string, key: string) => key }));
 
 import { ProjectCard } from './ProjectCard';
 

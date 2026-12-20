@@ -21,7 +21,7 @@ import type { DatasetType, Example, Message, SplitName } from '@/engine/types';
 import { useExampleTokenCount } from '@/lib/tokensLazy';
 import { useExample } from '@/lib/hooks';
 import { useUiStore } from '@/lib/store';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import {
   deleteExamples,
   duplicateExample,
@@ -131,7 +131,7 @@ export function InspectorPanel({
   filteredIds,
   onNavigate,
 }: InspectorPanelProps) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const example = useExample(exampleId);
 

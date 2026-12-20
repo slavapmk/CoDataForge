@@ -3,10 +3,10 @@ import { adminApi, apiErrorText, type AdminUser, type ProjectSummary, type Serve
 import { authApi } from '@/lib/auth';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Controls';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 export function AdminManagement() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [isAdmin, setIsAdmin] = useState(false);
   const [users, setUsers] = useState<AdminUser[]>([]);

@@ -6,7 +6,7 @@ import { apiErrorText, conversationsApi, type ConversationStatus, type ServerCon
 import { ServerConversationPanel } from '@/components/dataset/ServerConversationPanel';
 import { createEmptyConversationData } from '@/components/dataset/conversationData';
 import { useAuthControls, useAuthUserId } from '@/components/auth/AuthGate';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import { projectsApi } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -21,7 +21,7 @@ type ConversationData = { type: DatasetType; messages: Message[]; [key: string]:
 type DatasetError = { kind: 'api'; reason: unknown } | { kind: 'key'; key: 'bulkTagsEmpty' };
 export function DatasetPage() {
   const authControls = useAuthControls();
-  const locale = authControls?.locale ?? preferredLocale();
+  const locale = authControls?.locale ?? usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const { projectId } = useParams<{ projectId: string }>();
   const leaveNavigation = useDatasetLeaveNavigation();

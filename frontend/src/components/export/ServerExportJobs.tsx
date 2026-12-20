@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiErrorText, jobsApi, projectsApi, type ServerJob } from '@/lib/api';
-import { preferredLocale, translate, translateApiError, translateExportWarning } from '@/lib/locale';
+import { usePreferredLocale, translate, translateApiError, translateExportWarning } from '@/lib/locale';
 import { Button } from '@/components/ui/Button';
 import { getModel } from '@/engine/registry';
 import { resolveReasoningStyle } from '@/engine/exporters/jsonl';
@@ -11,7 +11,7 @@ type ExportType = 'sft' | 'dpo' | 'kto' | 'rl';
 type JobDownloadOptions = { format: ExportFormat; splitFiles: boolean };
 type ExportError = { kind: 'api'; reason: unknown } | { kind: 'key'; key: 'exportSelectStatus' | 'exportUnsupportedCombo' };
 
-function warningText(warning: unknown, locale: ReturnType<typeof preferredLocale>): string | null {
+function warningText(warning: unknown, locale: ReturnType<typeof usePreferredLocale>): string | null {
   if (typeof warning === 'string') return warning;
   if (!warning || typeof warning !== 'object') return null;
   const item = warning as { code?: unknown; detail?: unknown };
@@ -46,7 +46,7 @@ const TYPE_KEYS: Record<ExportType, 'exportSft' | 'exportDpo' | 'exportKto' | 'e
 };
 
 export function ServerExportJobs({ projectId, userId }: Props) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const storageKey = userId ? `codataforge.jobs:${userId}:${projectId}` : null;
   const formatStorageKey = userId ? `${storageKey}:formats` : null;

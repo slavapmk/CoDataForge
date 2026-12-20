@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 export interface ProviderSelection {
   providerId: ProviderId;
@@ -32,7 +32,7 @@ export function ProviderModelPicker({
   value: ProviderSelection | null;
   onChange: (v: ProviderSelection | null) => void;
 }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const configs = useProviderConfigs();
   const enabled = (configs ?? []).filter((c) => c.enabled && (c.apiKey || c.id === 'ollama'));

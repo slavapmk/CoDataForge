@@ -10,13 +10,13 @@ import { ScanSection } from '@/components/quality/ScanSection';
 import { CleanSection } from '@/components/quality/CleanSection';
 import { DedupSection } from '@/components/quality/DedupSection';
 import { DecontaminateSection } from '@/components/quality/DecontaminateSection';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import { apiErrorText, conversationsApi, projectsApi, type ProjectAnalytics, type ServerConversation } from '@/lib/api';
 import { scanServerDuplicates, type ServerDuplicate } from '@/lib/serverQuality';
 import { useServerProjectExamples } from '@/lib/serverProjectExamples';
 
 export function QualityPage() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
   const server = useServerProjectExamples(projectId);
   const [selected, setSelected] = useState<{ projectId: string; id: string; state: 'loading' | 'ready' | 'error'; conversation?: ServerConversation } | null>(null);

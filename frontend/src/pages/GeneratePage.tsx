@@ -16,13 +16,13 @@ import { SyntheticSection } from '@/components/generate/SyntheticSection';
 import { EnhanceSection } from '@/components/generate/EnhanceSection';
 import { PreferenceSection } from '@/components/generate/PreferenceSection';
 import { JudgeSection } from '@/components/generate/JudgeSection';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import { projectsApi, type ProjectSummary } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { localOnlyOperationsEnabled } from '@/lib/generationMode';
 
 export function GeneratePage() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
   const [provider, setProvider] = useState<ProviderSelection | null>(null);
   const [destination, setDestination] = useState<'local' | 'server'>('local');

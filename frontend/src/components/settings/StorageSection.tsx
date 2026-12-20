@@ -16,7 +16,7 @@ import { fmtBytes, fmtNum } from '@/lib/utils';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Progress } from '@/components/ui/Controls';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 async function readPersisted(): Promise<boolean> {
   try {
@@ -28,7 +28,7 @@ async function readPersisted(): Promise<boolean> {
 }
 
 export function StorageSection() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [estimate, setEstimate] = useState<StorageEstimate | null>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);

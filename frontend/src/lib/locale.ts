@@ -1,4 +1,14 @@
+import { useSyncExternalStore } from 'react';
+
 export type Locale = 'en' | 'ru';
+
+let currentLocale: Locale | null = null;
+const localeListeners = new Set<() => void>();
+
+function subscribeLocale(listener: () => void) {
+  localeListeners.add(listener);
+  return () => localeListeners.delete(listener);
+}
 
 const dictionaries = {
   en: {
@@ -81,7 +91,18 @@ export function preferredLocale(): Locale {
     const saved = localStorage.getItem('codataforge.locale');
     if (saved === 'ru' || saved === 'en') return saved;
   }
+  if (currentLocale) return currentLocale;
   return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en';
+}
+
+export function setPreferredLocale(locale: Locale): void {
+  currentLocale = locale;
+  if (typeof localStorage !== 'undefined') localStorage.setItem('codataforge.locale', locale);
+  localeListeners.forEach((listener) => listener());
+}
+
+export function usePreferredLocale(): Locale {
+  return useSyncExternalStore(subscribeLocale, preferredLocale, () => 'en');
 }
 
 export function translate(locale: Locale, key: LocaleKey): string {

@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { fmtNum } from '@/lib/utils';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 export interface FilterBarProps {
   /** Raw (un-debounced) search text. */
@@ -37,7 +37,7 @@ export function FilterBar({
   filteredCount,
   totalCount,
 }: FilterBarProps) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const split = filters.split ?? 'all';
   const type = filters.type ?? 'all';

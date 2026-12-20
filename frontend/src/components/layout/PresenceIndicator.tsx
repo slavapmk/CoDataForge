@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { presenceApi, type PresenceEntry } from '@/lib/api';
 import { useAuthUserId } from '@/components/auth/AuthGate';
-import { preferredLocale } from '@/lib/locale';
+import { usePreferredLocale } from '@/lib/locale';
 
 type Activity = { conversationId: string | null; mode: 'view' | 'edit' };
 export function PresenceIndicator({ projectId }: { projectId: string }) {
   const userId = useAuthUserId();
-  const ru = preferredLocale() === 'ru';
+  const ru = usePreferredLocale() === 'ru';
   const displayName = (person: PresenceEntry) => person.user_id === null && person.guest_id ? `${person.display_name} ${person.guest_id.slice(0, 6)}` : person.display_name;
   const [activity, setActivity] = useState<Activity>({ conversationId: null, mode: 'view' });
   const [people, setPeople] = useState<PresenceEntry[]>([]);

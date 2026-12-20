@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Controls';
 import { ImportPreview } from './ImportPreview';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 /** Copy a string into a standalone ArrayBuffer for worker transfer. */
 function textToBuffer(text: string): ArrayBuffer {
@@ -31,7 +31,7 @@ interface ParsedRows {
  * Client-side row extraction: JSONL lines first, then a JSON array/object,
  * then CSV via the worker parser when the text looks delimited.
  */
-async function parseRows(text: string, locale: ReturnType<typeof preferredLocale>): Promise<ParsedRows> {
+async function parseRows(text: string, locale: ReturnType<typeof usePreferredLocale>): Promise<ParsedRows> {
   const trimmed = text.trim();
   const lines = trimmed
     .split('\n')
@@ -77,7 +77,7 @@ async function parseRows(text: string, locale: ReturnType<typeof preferredLocale
 }
 
 export function PasteImport({ projectId }: { projectId: string }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);

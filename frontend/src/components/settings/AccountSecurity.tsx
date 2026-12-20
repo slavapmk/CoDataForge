@@ -3,10 +3,10 @@ import { authApi, type AuthSessionInfo } from '@/lib/auth';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Input';
 import { apiErrorText } from '@/lib/api';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 export function AccountSecurity() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [sessions, setSessions] = useState<AuthSessionInfo[]>([]);
   const [error, setError] = useState<unknown | null>(null);

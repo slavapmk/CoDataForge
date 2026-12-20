@@ -38,7 +38,7 @@ import { authApi } from '@/lib/auth';
 import { useAuthSessionId, useAuthUserId } from '@/components/auth/AuthGate';
 import { useThemePreference } from '@/lib/themePreference';
 import { useDatasetLeaveNavigation } from '@/components/layout/datasetLeaveNavigation';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { cn } from '@/lib/utils';
 
@@ -86,6 +86,7 @@ function PaletteItem({
 }
 
 export function CommandPalette() {
+  const locale = usePreferredLocale();
   const open = useUiStore((s) => s.commandPaletteOpen);
   const setOpen = useUiStore((s) => s.setCommandPaletteOpen);
   const theme = useUiStore((s) => s.theme);
@@ -123,7 +124,7 @@ export function CommandPalette() {
   const toggleTheme = () => {
     const next = useUiStore.getState().theme === 'dark' ? 'light' : 'dark';
     preference.choose(next, setTheme, (value, sessionId) => authApi.updatePreferences({ theme: value }, sessionId),
-      (failure) => toast.error(translate(preferredLocale(), failure === 'session' ? 'themeSessionFailed' : 'themeSaveFailed')));
+      (failure) => toast.error(translate(locale, failure === 'session' ? 'themeSessionFailed' : 'themeSaveFailed')));
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -203,16 +204,16 @@ export function CommandPalette() {
 
             {projectId && projectSwitcher.state.status === 'loading' && (
               <Command.Group heading={<GroupHeading>Projects</GroupHeading>}>
-                <span className="block px-2.5 py-2 text-xs text-ink-faint" role="status">{translate(preferredLocale(), 'wait')}</span>
+                <span className="block px-2.5 py-2 text-xs text-ink-faint" role="status">{translate(locale, 'wait')}</span>
               </Command.Group>
             )}
 
             {projectId && projectSwitcher.state.status === 'error' && (
               <Command.Group heading={<GroupHeading>Projects</GroupHeading>}>
                 <div className="flex items-center justify-between gap-3 px-2.5 py-2 text-xs text-danger" role="alert">
-                  <span>{apiErrorText(projectSwitcher.state.error, preferredLocale(), 'projectLoadError')}</span>
+                  <span>{apiErrorText(projectSwitcher.state.error, locale, 'projectLoadError')}</span>
                   <button type="button" className="shrink-0 underline underline-offset-2" onClick={projectSwitcher.retry}>
-                    {translate(preferredLocale(), 'retry')}
+                    {translate(locale, 'retry')}
                   </button>
                 </div>
               </Command.Group>

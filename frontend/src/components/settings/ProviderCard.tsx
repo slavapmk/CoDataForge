@@ -26,7 +26,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Input';
 import { Spinner, Switch } from '@/components/ui/Controls';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const KEY_PLACEHOLDERS: Partial<Record<ProviderId, string>> = {
   openai: 'sk-…',
@@ -114,7 +114,7 @@ export function ProviderCard({
   adapter: ProviderAdapter;
   initial: ProviderConfig | undefined;
 }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [cfg, setCfg] = useState<ProviderConfig>(() => ({
     id: adapter.id,

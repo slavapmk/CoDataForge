@@ -16,7 +16,7 @@ import {
 import { useUiStore } from '@/lib/store';
 import { withUndo } from '@/lib/undo';
 import { fmtNum } from '@/lib/utils';
-import { preferredLocale } from '@/lib/locale';
+import { usePreferredLocale } from '@/lib/locale';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
@@ -33,7 +33,7 @@ function Divider() {
 }
 
 export function BulkActionBar() {
-  const ru = preferredLocale() === 'ru';
+  const ru = usePreferredLocale() === 'ru';
   const selection = useUiStore((s) => s.selection);
   const clearSelection = useUiStore((s) => s.clearSelection);
   const ids = useMemo(() => [...selection], [selection]);

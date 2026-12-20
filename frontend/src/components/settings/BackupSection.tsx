@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogClose, DialogContent, DialogFooter } from '@/components/ui/Dialog';
 import { Input, Label } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Controls';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 /** Provider rows travel without their API keys. */
 type BackupProvider = Omit<ProviderConfig, 'apiKey'> & { apiKey?: string };
@@ -56,7 +56,7 @@ function Stat({ label, value }: { label: string; value: number }) {
 }
 
 export function BackupSection() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const fileRef = useRef<HTMLInputElement>(null);
   const [building, setBuilding] = useState(false);
@@ -236,7 +236,7 @@ export function BackupSection() {
 }
 
 export function DangerZone() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');

@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/Dialog';
 import { Input, Label, Textarea } from '@/components/ui/Input';
 import { projectsApi, type AuthoringPresets, type ProjectSummary } from '@/lib/api';
-import { preferredLocale } from '@/lib/locale';
+import { usePreferredLocale } from '@/lib/locale';
 import type { Message } from '@/engine/types';
 
 const empty: AuthoringPresets = { system_prompts: [], tool_sets: [] };
@@ -23,7 +23,7 @@ export function buildConversationPresetSnapshot(presets: AuthoringPresets, promp
 }
 
 export function ConversationPresetsDialog({ open, onOpenChange, project, canManage, mode, onCreated, onSaved }: Props) {
-  const ru = preferredLocale() === 'ru';
+  const ru = usePreferredLocale() === 'ru';
   const p = project.authoring_presets ?? empty;
   const [prompts, setPrompts] = useState(p.system_prompts);
   const [sets, setSets] = useState(p.tool_sets);

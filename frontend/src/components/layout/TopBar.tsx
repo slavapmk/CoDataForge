@@ -15,7 +15,7 @@ import { useUiStore } from '@/lib/store';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { fmtNum } from '@/lib/utils';
 import type { Project } from '@/engine/types';
-import { preferredLocale, translate } from '@/lib/locale';
+import { setPreferredLocale, usePreferredLocale, translate } from '@/lib/locale';
 import { authApi } from '@/lib/auth';
 import { useAuthControls, useAuthUserId } from '@/components/auth/AuthGate';
 import { useThemePreference } from '@/lib/themePreference';
@@ -30,7 +30,7 @@ function isMacPlatform(): boolean {
 const PALETTE_HINT = isMacPlatform() ? '⌘ K' : 'Ctrl K';
 
 export function TopBar({ project }: { project: Project }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const account = useAuthControls();
   const userId = useAuthUserId();
   const counts = useProjectCounts();
@@ -72,7 +72,7 @@ export function TopBar({ project }: { project: Project }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1 max-[420px]:gap-0">
-        {!account && <Button size="xs" variant="ghost" className="max-[420px]:min-h-11 max-[420px]:min-w-11" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; localStorage.setItem('codataforge.locale', next); void authApi.updatePreferences({ locale: next }).catch(() => undefined).finally(() => window.location.reload()); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
+        {!account && <Button size="xs" variant="ghost" className="max-[420px]:min-h-11 max-[420px]:min-w-11" aria-label={locale === 'ru' ? 'Сменить язык' : 'Change language'} onClick={() => { const next = locale === 'ru' ? 'en' : 'ru'; setPreferredLocale(next); }}>{locale === 'ru' ? 'EN' : 'RU'}</Button>}
         <JobIndicator />
         <Tip label={locale === 'ru' ? 'Отменить (Ctrl+Z)' : 'Undo (Ctrl+Z)'}>
           <Button

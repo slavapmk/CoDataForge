@@ -19,7 +19,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Tip } from '@/components/ui/Tooltip';
 import { BrandMark } from '@/components/layout/SiteHeader';
 import { cn } from '@/lib/utils';
-import { preferredLocale } from '@/lib/locale';
+import { usePreferredLocale } from '@/lib/locale';
 import { useDatasetLeaveNavigation } from '@/components/layout/datasetLeaveNavigation';
 
 const PAGES: { to: string; label: string; icon: LucideIcon }[] = [
@@ -46,7 +46,7 @@ export function NavRail({ canManageShares = false }: { canManageShares?: boolean
     event.preventDefault();
     leaveNavigation.request(() => navigate(destination));
   }
-  const ru = preferredLocale() === 'ru';
+  const ru = usePreferredLocale() === 'ru';
   const pages = (canManageShares ? [...PAGES, { to: 'shares', label: 'Share links', icon: Share2 }] : PAGES)
     .map((page) => ({ ...page, label: ru ? ({ data: 'Данные', import: 'Импорт', generate: 'Генерация', quality: 'Проверка качества', analytics: 'Аналитика', export: 'Экспорт', shares: 'Ссылки доступа' } as Record<string, string>)[page.to] : page.label }));
   return (

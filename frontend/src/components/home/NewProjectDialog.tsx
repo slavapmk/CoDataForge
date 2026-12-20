@@ -16,7 +16,7 @@ import { Spinner } from '@/components/ui/Controls';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/Dialog';
 import { Input, Label, Textarea } from '@/components/ui/Input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/Select';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const TYPE_OPTIONS: { value: DatasetType; api: 'sft' | 'dpo' | 'kto' | 'rl'; label: string }[] = [
   { value: 'sft', api: 'sft', label: 'SFT' }, { value: 'preference', api: 'dpo', label: 'DPO' },
@@ -34,7 +34,7 @@ export function NewProjectDialog({
   onOpenChange: (open: boolean) => void;
   onCreated?: () => void;
 }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const navigate = useNavigate();
   const [name, setName] = useState('');

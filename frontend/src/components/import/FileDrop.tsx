@@ -14,7 +14,7 @@ import { cn, fmtBytes } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
 import { ImportPreview } from './ImportPreview';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const ACCEPT_EXTENSIONS = [
   '.jsonl',
@@ -47,7 +47,7 @@ export function FileDrop({
   projectId: string;
   onDocument: (doc: { text: string; title: string }) => void;
 }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragOver, setDragOver] = useState(false);

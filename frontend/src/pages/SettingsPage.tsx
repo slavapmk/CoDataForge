@@ -19,7 +19,7 @@ import { ProviderCard } from '@/components/settings/ProviderCard';
 import { StorageSection } from '@/components/settings/StorageSection';
 import { BackupSection, DangerZone } from '@/components/settings/BackupSection';
 import { AccountSecurity } from '@/components/settings/AccountSecurity';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import { AdminManagement } from '@/components/settings/AdminManagement';
 
 const ADAPTERS = Object.values(PROVIDERS);
@@ -49,6 +49,7 @@ function Section({
 
 /** Hugging Face access token, persisted to db.settings under "hf-token". */
 function HfTokenSection() {
+  const locale = usePreferredLocale();
   const stored = useSetting<string>('hf-token', '');
   const [draft, setDraft] = useState<string | null>(null);
   const latestRef = useRef<string | null>(null);
@@ -79,7 +80,7 @@ function HfTokenSection() {
 
   return (
     <div className="panel px-3 py-2.5">
-      <Label htmlFor="hf-token">{translate(preferredLocale(), 'accessToken')}</Label>
+      <Label htmlFor="hf-token">{translate(locale, 'accessToken')}</Label>
       <Input
         id="hf-token"
         type="password"
@@ -92,14 +93,14 @@ function HfTokenSection() {
         className="max-w-96 font-mono"
       />
       <p className="mt-1 text-[13px] text-ink-dim">
-        {translate(preferredLocale(), 'gatedDatasetHelp')}
+        {translate(locale, 'gatedDatasetHelp')}
       </p>
     </div>
   );
 }
 
 export function SettingsPage() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const configs = useProviderConfigs();
   const theme = useUiStore((s) => s.theme);

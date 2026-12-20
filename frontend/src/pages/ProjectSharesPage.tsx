@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiErrorText, projectsApi, type ProjectShare } from '@/lib/api';
-import { preferredLocale } from '@/lib/locale';
+import { usePreferredLocale } from '@/lib/locale';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Input';
 
 export function ProjectSharesPage() {
   const { projectId } = useParams<{ projectId: string }>();
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const ru = locale === 'ru';
   const [shares, setShares] = useState<ProjectShare[]>([]);
   const [label, setLabel] = useState('');

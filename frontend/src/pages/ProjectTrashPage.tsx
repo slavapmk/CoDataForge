@@ -4,10 +4,10 @@ import { apiErrorText, projectsApi, type ProjectSummary } from '@/lib/api';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 export function ProjectTrashPage() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [error, setError] = useState<unknown | null>(null);

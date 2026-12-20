@@ -20,7 +20,7 @@ import {
 import { Switch } from '@/components/ui/Controls';
 import { Tip } from '@/components/ui/Tooltip';
 import { ToolCallEditor, autoRows, generateCallId } from './ToolCallEditor';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const ALL_ROLES: Role[] = ['system', 'developer', 'user', 'assistant', 'tool'];
 
@@ -59,7 +59,7 @@ export function MessageCard({
   allowedRoles,
   priorToolCallIds,
 }: MessageCardProps) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [reasoningOpen, setReasoningOpen] = useState(true);
   const reasoningTokens = useTextTokenCount(message.reasoning ?? null);

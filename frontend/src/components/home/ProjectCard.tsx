@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
 import { Input, Label } from '@/components/ui/Input';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 export function ProjectCard({
   project,
@@ -29,7 +29,7 @@ export function ProjectCard({
   exampleCount: number | undefined;
   onChanged?: () => void;
 }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const [renameValue, setRenameValue] = useState(project.name);

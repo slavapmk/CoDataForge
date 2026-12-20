@@ -26,7 +26,7 @@ import { Progress, Spinner } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { StatCard } from '@/components/analytics/StatCard';
 import { BarList, type BarListItem } from '@/components/analytics/BarList';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import { Histogram, type HistogramBucket } from '@/components/analytics/Histogram';
 import { apiErrorText, projectsApi, type ProjectAnalytics } from '@/lib/api';
 import { useServerProjectExamples } from '@/lib/serverProjectExamples';
@@ -94,7 +94,7 @@ function pctLabel(n: number, total: number): string {
 }
 
 export function AnalyticsPage() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const { projectId } = useParams<{ projectId: string }>();
   const server = useServerProjectExamples(projectId);
   const [projectTotals, setProjectTotals] = useState<

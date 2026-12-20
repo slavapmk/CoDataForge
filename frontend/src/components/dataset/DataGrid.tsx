@@ -17,7 +17,7 @@ import { HeatBadge, TypeBadge } from '@/components/ui/Badge';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const ROW_HEIGHT = 40;
 const PREVIEW_LEN = 110;
@@ -178,7 +178,7 @@ export interface DataGridProps {
 }
 
 export function DataGrid({ data: paged, activeId, onOpen, onClearFilters }: DataGridProps) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = useCallback((key: Parameters<typeof translate>[1]) => translate(locale, key), [locale]);
   const selection = useUiStore((s) => s.selection);
   const rows = paged?.rows ?? EMPTY_ROWS;

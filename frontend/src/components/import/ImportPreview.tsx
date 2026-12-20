@@ -16,7 +16,7 @@ import { cn, fmtNum } from '@/lib/utils';
 import { Badge, TypeBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import { useAuthUserId } from '@/components/auth/AuthGate';
 
 const SAMPLE_COUNT = 5;
@@ -43,7 +43,7 @@ export function ImportPreview({
   onDiscard: () => void;
   className?: string;
 }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const userId = useAuthUserId();
   const [adding, setAdding] = useState(false);

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ApiError, apiErrorText, jobsApi } from '@/lib/api';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 import { fmtNum } from '@/lib/utils';
 import { projectReceipts, type ImportReceipt } from './importPayload';
 import { recoverImportReceipts } from './recoverImportReceipts';
 import { clearImportPollBudget } from './importPollBudget';
 
 export function ImportReports({ userId, projectId }: { userId: string | null; projectId: string }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [receipts, setReceipts] = useState<ImportReceipt[]>([]);
   const [downloading, setDownloading] = useState<string | null>(null);

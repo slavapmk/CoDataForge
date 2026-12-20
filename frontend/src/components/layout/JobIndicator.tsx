@@ -15,7 +15,7 @@ import { db } from '@/lib/db';
 import { useActiveJobs } from '@/lib/hooks';
 import { fmtNum } from '@/lib/utils';
 import type { JobKind } from '@/engine/types';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const KIND_LABELS: Record<JobKind, string> = {
   enhance: 'Enhancing examples',
@@ -32,7 +32,7 @@ function dismissJob(id: string): void {
 }
 
 export function JobIndicator() {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const jobs = useActiveJobs();
   if (!jobs || jobs.length === 0) return null;
 

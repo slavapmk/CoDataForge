@@ -31,7 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { ImportPreview } from './ImportPreview';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const SEARCH_DEBOUNCE_MS = 400;
 const SEARCH_LIMIT = 8;
@@ -53,7 +53,7 @@ function rowSnippet(row: unknown): string {
 }
 
 export function HfImport({ projectId }: { projectId: string }) {
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [direct, setDirect] = useState('');

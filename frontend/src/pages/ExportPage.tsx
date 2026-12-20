@@ -39,7 +39,7 @@ import { ExportPreview } from '@/components/export/ExportPreview';
 import { ServerExportJobs } from '@/components/export/ServerExportJobs';
 import { useAuthUserId } from '@/components/auth/AuthGate';
 import { projectsApi, type ProjectSummary } from '@/lib/api';
-import { preferredLocale, translate } from '@/lib/locale';
+import { usePreferredLocale, translate } from '@/lib/locale';
 
 const NO_FILTERS: ExampleFilters = {};
 const PAGE = { offset: 0, limit: 250000 };
@@ -95,7 +95,7 @@ function nextPaint(): Promise<void> {
 export function ExportPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const userId = useAuthUserId();
-  const locale = preferredLocale();
+  const locale = usePreferredLocale();
   const [serverProject, setServerProject] = useState<ProjectSummary | null | undefined>(undefined);
   const project = useProject(projectId);
   const data = useFilteredExamples(projectId, NO_FILTERS, PAGE);
