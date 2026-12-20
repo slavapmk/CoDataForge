@@ -166,13 +166,34 @@ class ServerExportFormatTests(unittest.TestCase):
             self.assertEqual([f"marker-{split}"], [row["messages"][1]["content"] for row in rows])
         self.assertIn("UNSLOTH_SPLITS_IGNORED", {item["code"] for item in warnings})
 
+    def test_missing_kto_label_and_rl_answer_are_reported_bilingually(self):
+        kto = {"id": "kto-row-2", "messages": [message("user", "Question")], "completion": [message("assistant", "Answer")]}
+        _, kto_warnings, _ = self.export("trl", "kto", [kto])
+        label_warning = next(item for item in kto_warnings if item["code"] == "KTO_LABEL_DEFAULTED")
+        self.assertIn("defaults it to true", label_warning["detail_en"])
+        self.assertIn("подставляет true", label_warning["detail_ru"])
+        self.assertEqual(label_warning["sample_ids"], ["kto-row-2"])
+
+        rl = {"id": "rl-row-3", "messages": [message("user", "Question")]}
+        _, rl_warnings, _ = self.export("trl", "rl", [rl])
+        answer_warning = next(item for item in rl_warnings if item["code"] == "RL_ANSWER_MISSING")
+        self.assertIn("field is empty", answer_warning["detail_en"])
+        self.assertIn("будет пустым", answer_warning["detail_ru"])
+        self.assertEqual(answer_warning["sample_ids"], ["rl-row-3"])
+
     def test_alpaca_dpo_reports_rejected_loss_and_keeps_chosen(self):
-        source = {**examples()["dpo"], "messages": [message("system", "Be exact."), message("user", "Compute 2 + 2.")]}
+        source = {**examples()["dpo"], "id": "conversation-visible-17", "messages": [message("system", "Be exact."), message("user", "Compute 2 + 2.")]}
         _, warnings, files = self.export("alpaca", "dpo", [source])
         row = json.loads(files["data/train.jsonl"].splitlines()[0])
         self.assertIn("4", row["output"])
         self.assertIn("ALPACA_DPO_REJECTED_DROPPED", {item["code"] for item in warnings})
-        self.assertIn("rejected continuation is omitted", next(item["detail"] for item in warnings if item["code"] == "ALPACA_DPO_REJECTED_DROPPED"))
+        warning = next(item for item in warnings if item["code"] == "ALPACA_DPO_REJECTED_DROPPED")
+        self.assertIn("rejected continuation is omitted", warning["detail_en"])
+        self.assertIn("Отклонённый вариант пропускается", warning["detail_ru"])
+        self.assertEqual(warning["affected_count"], 1)
+        self.assertEqual(warning["sample_ids"], ["conversation-visible-17"])
+        report_warning = next(item for item in json.loads(files["losses.json"])["warnings"] if item["code"] == warning["code"])
+        self.assertEqual(report_warning, warning)
 
     def test_alpaca_dpo_uses_chosen_after_assistant_turn_in_prompt(self):
         source = {"type": "dpo", "messages": [message("user", "Question"), message("assistant", "Earlier context")], "chosen": [message("assistant", "Preferred")], "rejected": [message("assistant", "Rejected")]}

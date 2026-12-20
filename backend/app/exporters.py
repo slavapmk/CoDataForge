@@ -20,6 +20,23 @@ UNSUPPORTED = {
 }
 LLAMA_FACTORY_TEMPLATES = {"chatml": "qwen", "kimi-chatml": "kimi_vl", "llama3": "llama3", "llama4": "llama4", "gemma": "gemma", "mistral-tekken": "mistral", "deepseek": "deepseek3", "harmony": "gpt", "glm": "glm4", "granite": "granite3", "phi4": "phi4", "phi4-mini": "phi"}
 
+WARNING_RU = {
+    "ALPACA_DPO_REJECTED_DROPPED": "В Alpaca нет полей для пар предпочтений. Отклонённый вариант пропускается, выбранный вариант становится ответом.",
+    "KTO_LABEL_DEFAULTED": "В записи KTO отсутствует метка. Сейчас экспорт подставляет true, поэтому укажите label явно, чтобы подтвердить, что ответ желательный.",
+    "LOSS_MASKS_DROPPED": "Маски потерь обучения в этом формате не сохраняются.",
+    "MODEL_TEMPLATE_REVIEW": "Перед обучением проверьте совместимость конфигурации, шаблона модели и установленной версии тренера.",
+    "MULTITURN_COLLAPSED": "Структура диалога с несколькими ходами сворачивается в этом формате.",
+    "REASONING_INLINE_OR_DROPPED": "Рассуждение включается в текст или пропускается этим форматом.",
+    "REASONING_STYLE_DEFAULTED": "Стиль рассуждений модели не задан. По умолчанию используются разделители <think>.",
+    "REJECTED_TEXT_FLATTENED": "Отклонённый текст преобразуется в обычную строку.",
+    "RL_ANSWER_MISSING": "В записи RL отсутствует ожидаемый ответ. Добавьте answer, иначе экспортируемое поле solution/answer будет пустым.",
+    "REWARD_FUNCTION_REQUIRED": "Для Axolotl GRPO перед обучением требуется настроить функцию оценки.",
+    "ROLE_BOUNDARIES_FLATTENED": "Границы ролей сообщений в этом формате не сохраняются.",
+    "TOOLS_FLATTENED": "Данные инструментов преобразуются в текст или пропускаются этим форматом.",
+    "TOOL_CALL_IDS_DROPPED": "ID вызовов инструментов не сохраняются, поэтому результаты могут потерять связь с вызовами.",
+    "UNSLOTH_SPLITS_IGNORED": "Пример скрипта Unsloth обучается только на train и не оценивает validation или test.",
+}
+
 
 def validate(format_name: str, dataset_type: str) -> None:
     if format_name not in FORMATS or dataset_type not in TYPES or dataset_type in UNSUPPORTED.get(format_name, set()):
@@ -316,9 +333,11 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
                     output.write(json.dumps(rendered, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
                 first = False
             if fmt == "json": output.write(b"]")
-        return fmt, ([{"code": "REASONING_STYLE_DEFAULTED", "detail": "No model reasoning style was supplied; inline <think> delimiters are used by default."}] if defaulted else [])
+        detail = "No model reasoning style was supplied; inline <think> delimiters are used by default."
+        return fmt, ([{"code": "REASONING_STYLE_DEFAULTED", "detail": detail, "detail_en": detail, "detail_ru": WARNING_RU["REASONING_STYLE_DEFAULTED"]}] if defaulted else [])
 
     warnings: dict[str, str] = {}
+    warning_rows: dict[str, set[str]] = {}
     model_id = options.get("target_model_hf_id") or options.get("target_model_id") or "REPLACE_WITH_BASE_MODEL"
     yaml_model_id = json.dumps(model_id, ensure_ascii=False)
     counts = {"train": 0, "validation": 0, "test": 0}
@@ -326,8 +345,12 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
     split_enabled = bool(options.get("split_files"))
     spools = {name: tempfile.TemporaryFile(mode="w+b") for name in counts}
     try:
-        for original in rows:
+        for row_index, original in enumerate(rows):
             rendered, losses = _row(original, fmt, typ, options) if fmt not in {"json", "jsonl"} else (_canonical_record(original, typ, options), [])
+            if typ == "kto" and "label" not in original:
+                losses.append(("KTO_LABEL_DEFAULTED", "KTO record has no label; export defaults it to true. Set label explicitly to confirm that the completion is desirable."))
+            if typ == "rl" and not original.get("answer"):
+                losses.append(("RL_ANSWER_MISSING", "RL record has no expected answer; the exported solution/answer field is empty. Add answer before training."))
             has_tools = has_tools or bool(rendered.get("tools"))
             has_reasoning = any(message.get("reasoning") or message.get("thinking") for key in ("messages", "chosen", "rejected", "completion") for message in _messages(original, key))
             if has_reasoning and "reasoning_style" not in options:
@@ -336,6 +359,7 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
                 warnings["REASONING_INLINE_OR_DROPPED"] = "This format cannot retain a separate Harmony thinking field; reasoning is inlined in message text."
             for code, detail in losses:
                 warnings[code] = detail
+                warning_rows.setdefault(code, set()).add(str(original["id"]) if original.get("id") else f"row:{row_index + 1}")
             split = original.get("split", "train") if split_enabled else "train"
             if split not in spools: split = "train"
             spools[split].write(json.dumps(rendered, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
@@ -346,6 +370,13 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
             warnings["MODEL_TEMPLATE_REVIEW"] = "Verify that the generated framework configuration and model template match the installed trainer version before training."
         if fmt == "unsloth" and (counts["validation"] or counts["test"]):
             warnings["UNSLOTH_SPLITS_IGNORED"] = "DataForge exports validation/test files, but the reference Unsloth script trains on train only and does not evaluate those splits."
+        warning_items = []
+        for code, detail in sorted(warnings.items()):
+            item = {"code": code, "detail": detail, "detail_en": detail, "detail_ru": WARNING_RU.get(code, detail)}
+            affected = sorted(warning_rows.get(code, set()))
+            if affected:
+                item.update(affected_count=len(affected), sample_ids=affected[:5])
+            warning_items.append(item)
         project_name = re.sub(r"[^A-Za-z0-9_-]+", "_", str(project.get("name") or "dataset")).strip("_") or "dataset"
         slug = project_name.lower()
         with zipfile.ZipFile(artifact, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -417,7 +448,7 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
                 readme += "\nUpload the JSONL data using the OpenAI fine-tuning workflow. Confirm that the selected model accepts the emitted message fields.\n"
             archive.writestr("README.md", readme)
             archive.writestr("metadata.json", json.dumps({"format": fmt, "dataset_type": typ, "statuses": options.get("statuses", ["ready"]), "counts_by_split": counts, "project_id": project.get("id")}, ensure_ascii=False, indent=2))
-            archive.writestr("losses.json", json.dumps({"warnings": [{"code": code, "detail": detail} for code, detail in sorted(warnings.items())]}, ensure_ascii=False, indent=2))
-        return "zip", [{"code": code, "detail": detail} for code, detail in sorted(warnings.items())]
+            archive.writestr("losses.json", json.dumps({"warnings": warning_items}, ensure_ascii=False, indent=2))
+        return "zip", warning_items
     finally:
         for spool in spools.values(): spool.close()
