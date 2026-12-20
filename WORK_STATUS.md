@@ -131,3 +131,16 @@
 - Краткий, постраничный и полный отчёты возвращают совместимый публичный INVALID_RECORD. Тексты выбираются из контролируемых объяснений, старый произвольный текст не возвращается. Номера строк и счётчики сохранены.
 - Независимая Terra проверила на 501 синтетической строке два пакета скачивания, страницы и счётчики. Облачный PostgreSQL и worker отдельно подтвердили 2 импортированные записи и 120 ошибочных строк во всех данных скачиваемого отчёта, включая прежний публичный код.
 - Автоматическое восстановление полного отчёта через UI не включено: следующая приёмка должна подтвердить общий лимит опросов и ручное продолжение новой длительной задачи.
+
+## SFT save and navigation follow-up
+
+Base: `c90ed9d16b002a66e56a749d82ac8e4e8014d620`
+Branch: `task/sft-save-switch`
+
+- A failed flush cancels its requested destination. A later Close uses its own `null` destination rather than replaying stale B.
+- New conversation and Trash/Current conversations actions route through the editor leave request while an editor is open; the action runs only after leave succeeds and is cleared after rejection.
+- Project path changes, including main project tabs and SPA history navigation, are blocked while the editor is open and proceed only after its leave handler completes.
+- Unmount synchronously writes changed editor state to the local recovery draft. Browser reload/close cannot be guaranteed to await an asynchronous server flush; local recovery remains the fallback.
+- Focused test: `vitest run src/components/dataset/ServerConversationPanel.test.ts` — 12 passed, including failed A→B flush, restore A's saved text, then Close; it navigates to `null`, never B.
+- `tsc --noEmit` passed. No real browser test was run on this SHA.
+- Browser-level behavior for route blocking, reload, and unload has not been verified here. A browser unload cannot reliably wait for the async API flush.

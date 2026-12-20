@@ -211,6 +211,28 @@ describe('ServerConversationPanel snapshot races', () => {
     expect(message().disabled).toBe(false);
   });
 
+  it('cancels a rejected A to B target so a later Close cannot open stale B', async () => {
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockRejectedValueOnce(new Error('503 save refused'));
+    const navigate = vi.fn();
+    const props = { projectId: 'p', userId: 'u', canEdit: true, conversation: snapshot(1, 'old') as never, onNavigate: navigate, onSaved: vi.fn() };
+    await act(async () => root.render(createElement(ServerConversationPanel, { ...props, leaveRequest: null })));
+    await edit('unsaved line');
+    await act(async () => root.render(createElement(ServerConversationPanel, { ...props, leaveRequest: { sequence: 1, targetId: 'c2' } })));
+    expect(save).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(message().disabled).toBe(false);
+    // Match the reported case: after the temporary server error, restore the
+    // text already stored on A and close the editor.
+    await edit('old');
+    const close = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Close')!;
+    await act(async () => close.click());
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith(null);
+    expect(navigate).not.toHaveBeenCalledWith('c2');
+  });
+
   it('waits for a server flush before navigating away from a fast edit', async () => {
     const saving = deferred<ReturnType<typeof snapshot>>();
     const save = vi.spyOn(conversationsApi, 'save').mockReturnValue(saving.promise as never);

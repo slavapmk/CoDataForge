@@ -9,9 +9,9 @@ import { acquireConfirmedSnapshot, heartbeatConflicts } from './editorSnapshot';
 
 type CanonicalData = { type: 'sft' | 'preference' | 'kto' | 'rl'; messages: Message[]; [key: string]: unknown };
 type PanelError = { reason: unknown; fallbackKey: LocaleKey };
-type Props = { projectId: string; userId: string | null; canEdit: boolean; conversation: ServerConversation<CanonicalData>; initialLeaseToken?: string; leaveRequest?: { sequence: number; targetId: string | null } | null; onNavigate: (targetId: string | null) => void; onSaved: (saved: ServerConversation<CanonicalData>) => void };
+type Props = { projectId: string; userId: string | null; canEdit: boolean; conversation: ServerConversation<CanonicalData>; initialLeaseToken?: string; leaveRequest?: { sequence: number; targetId: string | null } | null; onNavigate: (targetId: string | null) => void; onLeaveCancelled?: () => void; onSaved: (saved: ServerConversation<CanonicalData>) => void };
 
-export function ServerConversationPanel({ projectId, userId, canEdit, conversation, initialLeaseToken, leaveRequest, onNavigate, onSaved }: Props) {
+export function ServerConversationPanel({ projectId, userId, canEdit, conversation, initialLeaseToken, leaveRequest, onNavigate, onLeaveCancelled, onSaved }: Props) {
   const locale = preferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
@@ -379,6 +379,11 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     if (unsaved && !allowUnsaved) {
       try { preserveDraft(current); } catch { /* Leave the editor open if recovery storage is unavailable. */ }
       closingRef.current = false;
+      // A rejected leave is a one-shot attempt. A later Close must not reuse
+      // the destination requested by the failed A -> B transition.
+      hasRequestedTarget.current = false;
+      requestedTarget.current = null;
+      onLeaveCancelled?.();
       setClosing(false);
       return;
     }

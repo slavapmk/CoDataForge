@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useBlocker, useParams, useSearchParams } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import type { DatasetType, Message } from '@/engine/types';
 import { apiErrorText, conversationsApi, type ConversationStatus, type ServerConversation, type ServerConversationSummary } from '@/lib/api';
@@ -24,8 +24,10 @@ export function DatasetPage() {
   const userId = useAuthUserId();
   const [params, setParams] = useSearchParams();
   const [active, setActive] = useState<ServerConversation<ConversationData> | null>(null);
+  const navigationBlocker = useBlocker(({ currentLocation, nextLocation }) => Boolean(active) && currentLocation.pathname !== nextLocation.pathname);
   const [leaveRequest, setLeaveRequest] = useState<{ sequence: number; targetId: string | null } | null>(null);
   const leaveSequence = useRef(0);
+  const pendingLeaveAction = useRef<'create' | 'trash' | null>(null);
   const [createdLease, setCreatedLease] = useState<{ id: string; token: string } | null>(null);
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [status, setStatus] = useState<ConversationStatus | ''>((params.get('status') as ConversationStatus) || '');
@@ -89,6 +91,11 @@ export function DatasetPage() {
     return () => { alive = false; };
   }, [projectId, params]);
 
+  useEffect(() => {
+    if (navigationBlocker.state !== 'blocked' || !active) return;
+    setLeaveRequest({ sequence: ++leaveSequence.current, targetId: null });
+  }, [navigationBlocker.state, active?.id]);
+
   async function create() {
     if (!projectId || busy) return;
     setBusy(true);
@@ -114,6 +121,16 @@ export function DatasetPage() {
   function finishLeave(id: string | null) {
     setLeaveRequest(null);
     select(id);
+    const action = pendingLeaveAction.current;
+    pendingLeaveAction.current = null;
+    if (action === 'create') void create();
+    if (action === 'trash') setShowTrash((value) => !value);
+    if (navigationBlocker.state === 'blocked') navigationBlocker.proceed();
+  }
+
+  function cancelPendingLeaveAction() {
+    pendingLeaveAction.current = null;
+    if (navigationBlocker.state === 'blocked') navigationBlocker.reset();
   }
 
   function toggleSelected(item: ServerConversationSummary, checked: boolean) {
@@ -169,8 +186,8 @@ export function DatasetPage() {
     <div inert={isMobile && Boolean(active)} aria-hidden={isMobile && Boolean(active)} className="flex flex-wrap items-center gap-2 border-b border-hairline p-3">
       <label className="relative min-w-48 flex-1"><Search className="absolute left-2 top-2.5 size-4 text-ink-faint"/><Input className="pl-8" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('searchConversations')} aria-label={t('searchConversations')} /></label>
       <select className="h-9 rounded border border-hairline bg-surface-2 px-2 text-sm text-ink" value={status} onChange={(event) => setStatus(event.target.value as ConversationStatus | '')} aria-label={t('allStatuses')}><option value="">{t('allStatuses')}</option>{(['draft', 'review', 'ready'] as const).map((key) => <option key={key} value={key}>{t(key)}</option>)}</select>
-      {canEdit && <Button variant="outline" onClick={() => { setActive(null); select(null); setShowTrash((value) => !value); }}>{showTrash ? t('currentConversations') : t('trash')}</Button>}
-      {!showTrash && canEdit && <Button variant="solid" onClick={() => void create()} disabled={busy}><Plus /> {t('newConversation')}</Button>}
+      {canEdit && <Button variant="outline" onClick={() => { if (active) { pendingLeaveAction.current = 'trash'; requestSelect(null); } else setShowTrash((value) => !value); }}>{showTrash ? t('currentConversations') : t('trash')}</Button>}
+      {!showTrash && canEdit && <Button variant="solid" onClick={() => { if (active) { pendingLeaveAction.current = 'create'; requestSelect(null); } else void create(); }} disabled={busy}><Plus /> {t('newConversation')}</Button>}
     </div>
     {canEdit && !showTrash && <div inert={isMobile && Boolean(active)} aria-hidden={isMobile && Boolean(active)} className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface-2 px-3 py-2">
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={items.length > 0 && items.every((item) => selected[item.id] !== undefined)} onChange={(event) => setSelected((current) => { const next = { ...current }; for (const item of items) { if (event.target.checked) next[item.id] = item.version; else delete next[item.id]; } return next; })} aria-label={t('selectAll')} />{t('selectAll')}</label>
@@ -184,7 +201,7 @@ export function DatasetPage() {
         {loading && items.length === 0 ? <div className="grid h-48 place-items-center"><Spinner /></div> : items.length === 0 && currentList.error !== null ? null : items.length === 0 ? <EmptyState icon={Plus} title={showTrash ? t('trashEmpty') : t('noConversations')} description={showTrash ? '' : t('createConversation')} action={!showTrash && canEdit ? <Button onClick={() => void create()}><Plus /> {t('newConversation')}</Button> : undefined} /> : <div role="list" className="divide-y divide-hairline">{items.map((item) => <div key={item.id} role="listitem" className="flex items-center gap-2 px-3 py-2 hover:bg-surface-2">{canEdit && !showTrash && <input type="checkbox" checked={selected[item.id] !== undefined} onChange={(event) => toggleSelected(item, event.target.checked)} aria-label={`${t('selectConversation')} ${item.preview ?? item.id}`} /> }<button data-conversation-id={item.id} onClick={() => !showTrash && requestSelect(item.id)} disabled={showTrash} className="flex min-w-0 flex-1 items-center gap-3 text-left"><span className="w-16 shrink-0 text-xs text-ink-dim">{t(item.status)}</span><span className="min-w-0 flex-1 truncate text-sm text-ink">{item.preview || t('untitledConversation')}</span><span className="text-xs text-ink-faint">v{item.version}</span></button>{canEdit && (showTrash ? <><Button size="xs" onClick={() => void conversationsApi.untrash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason }))}>{locale === 'ru' ? 'Восстановить' : 'Restore'}</Button>{canPermanentlyDelete && <Button size="xs" variant="danger" onClick={() => { if (window.confirm(locale === 'ru' ? 'Удалить диалог навсегда?' : 'Permanently delete this conversation?')) void conversationsApi.permanentlyDelete(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'Удалить навсегда' : 'Delete permanently'}</Button>}</> : <Button size="xs" variant="ghost" onClick={() => { if (window.confirm(locale === 'ru' ? 'Переместить диалог в корзину?' : 'Move this conversation to trash?')) void conversationsApi.trash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'В корзину' : 'Trash'}</Button>)}</div>)}</div>}
         {cursor && <div className="flex justify-center p-3"><Button variant="outline" disabled={loading} onClick={() => void load(true)}>{loading ? t('wait') : t('loadMore')}</Button></div>}
       </section>
-      {active && <ServerConversationPanel key={active.id} projectId={projectId} userId={userId} canEdit={canEdit} conversation={active} initialLeaseToken={createdLease?.id === active.id ? createdLease.token : undefined} leaveRequest={leaveRequest} onNavigate={finishLeave} onSaved={(saved) => { setActive(saved as ServerConversation<ConversationData>); void load(false); }} />}
+      {active && <ServerConversationPanel key={active.id} projectId={projectId} userId={userId} canEdit={canEdit} conversation={active} initialLeaseToken={createdLease?.id === active.id ? createdLease.token : undefined} leaveRequest={leaveRequest} onNavigate={finishLeave} onLeaveCancelled={cancelPendingLeaveAction} onSaved={(saved) => { setActive(saved as ServerConversation<ConversationData>); void load(false); }} />}
     </div>
   </div>;
 }
