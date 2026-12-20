@@ -1246,6 +1246,19 @@ def existing_job_matches_intent(row: BackgroundJob, intent: tuple) -> bool:
     return normalized_job_intent(row.kind, row.options or {}, (row.options or {}).get("upload_id")) == intent
 
 
+def existing_job_receipt(db: Session, session_key: str, idempotency_key: str,
+                         project_id: str, kind: str, intent: tuple) -> JobOut | None:
+    row = db.scalar(select(BackgroundJob).where(
+        BackgroundJob.session_id == session_key,
+        BackgroundJob.idempotency_key == idempotency_key,
+    ))
+    if row is None:
+        return None
+    if row.project_id != project_id or row.kind != kind or not existing_job_matches_intent(row, intent):
+        raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
+    return job_out(row)
+
+
 @app.post("/api/v1/projects/{project_id}/jobs", response_model=JobOut, status_code=202, tags=["jobs"])
 def create_job(project_id: str, data: JobCreate, share_token: str | None = Header(default=None, alias="X-Share-Token"), csrf_header: str | None = Header(default=None, alias="X-CSRF-Token"), auth=Depends(optional_session), db: Session = Depends(db_session)):
     user, session = auth if auth else (None, None)
@@ -1264,14 +1277,9 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
     if "reasoning_style" not in data.options.model_fields_set:
         options.pop("reasoning_style", None)
     intent = normalized_job_intent(data.kind, options, data.upload_id)
-    existing = db.scalar(select(BackgroundJob).where(BackgroundJob.session_id == session_key, BackgroundJob.idempotency_key == data.idempotency_key, BackgroundJob.project_id == project_id, BackgroundJob.kind == data.kind))
-    if existing:
-        if existing_job_matches_intent(existing, intent):
-            return job_out(existing)
-        raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
-    reused = db.scalar(select(BackgroundJob).where(BackgroundJob.session_id == session_key, BackgroundJob.idempotency_key == data.idempotency_key))
-    if reused:
-        raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
+    receipt = existing_job_receipt(db, session_key, data.idempotency_key, project_id, data.kind, intent)
+    if receipt:
+        return receipt
     if data.kind == "export":
         output_format = options.get("format", "jsonl")
         dataset_type = options.get("dataset_type", "sft")
@@ -1319,16 +1327,9 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
         # Another matching request may have committed while this one waited on
         # the upload row lock. Resolve its idempotency key before checking the
         # now-accepted upload state.
-        existing = db.scalar(select(BackgroundJob).where(
-            BackgroundJob.session_id == session_key,
-            BackgroundJob.idempotency_key == data.idempotency_key,
-        ))
-        if existing and existing.project_id == project_id and existing.kind == data.kind:
-            if existing_job_matches_intent(existing, intent):
-                return job_out(existing)
-            raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
-        if existing:
-            raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
+        receipt = existing_job_receipt(db, session_key, data.idempotency_key, project_id, data.kind, intent)
+        if receipt:
+            return receipt
         if not upload or upload.project_id != project_id or upload.user_id != user.id or upload.session_id != session.id or upload.state != "staged":
             raise HTTPException(404, detail={"code": "UPLOAD_NOT_FOUND", "message": "Staged upload not found"})
         if Path(upload.filename).suffix.lower() not in {".jsonl", ".ndjson"}:
@@ -1361,16 +1362,9 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
         # Concurrent retries can both pass the initial lookup. Let the unique
         # constraint pick a winner, then return that persisted job to the loser.
         db.rollback()
-        existing = db.scalar(select(BackgroundJob).where(
-            BackgroundJob.session_id == session_key,
-            BackgroundJob.idempotency_key == data.idempotency_key,
-        ))
-        if existing and existing.project_id == project_id and existing.kind == data.kind:
-            if existing_job_matches_intent(existing, intent):
-                return job_out(existing)
-            raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
-        if existing:
-            raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
+        receipt = existing_job_receipt(db, session_key, data.idempotency_key, project_id, data.kind, intent)
+        if receipt:
+            return receipt
         raise
     db.refresh(row)
     return job_out(row)
