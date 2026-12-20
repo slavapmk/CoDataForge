@@ -1,0 +1,190 @@
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from app import exporters
+
+
+def message(role, content, **fields):
+    return {"role": role, "content": content, **fields}
+
+
+def examples():
+    """Small readable records that exercise fields used by server renderers."""
+    common = {
+        "messages": [
+            message("system", "Be exact."),
+            message("user", "Compute 2 + 2.", weight=0),
+            message("assistant", "Let me calculate.", reasoning="Add two and two.", weight=0),
+            message("assistant", "4", weight=1),
+            message("assistant", "", tool_calls=[{"id": "call-1", "name": "calculator", "arguments": {"x": 2}}]),
+            message("tool", "4", tool_call_id="call-1", name="calculator"),
+        ],
+        "tools": [{"type": "function", "function": {"name": "calculator", "parameters": {"type": "object"}}}],
+        "split": "train",
+    }
+    return {
+        "sft": {**common, "type": "sft"},
+        "dpo": {**common, "messages": [message("system", "Be exact."), message("user", "Compute 2 + 2.")], "chosen": [message("assistant", "4", reasoning="The sum is four.")], "rejected": [message("assistant", "5")], "type": "dpo"},
+        "kto": {**common, "type": "kto", "completion": [message("assistant", "4")], "label": True},
+        "rl": {**common, "type": "rl", "answer": "4"},
+    }
+
+
+class ServerExportFormatTests(unittest.TestCase):
+    supported = {
+        "json": {"sft", "dpo", "kto", "rl"}, "jsonl": {"sft", "dpo", "kto", "rl"},
+        "axolotl": {"sft", "dpo", "kto", "rl"}, "trl": {"sft", "dpo", "kto", "rl"},
+        "llama-factory": {"sft", "dpo", "kto"}, "ms-swift": {"sft", "dpo", "kto", "rl"},
+        "unsloth": {"sft", "dpo", "kto", "rl"}, "openai-ft": {"sft", "dpo"},
+        "alpaca": {"sft", "dpo"}, "sharegpt": {"sft"},
+    }
+
+    def export(self, fmt, typ, records, options=None):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "export.bin"
+            artifact_type, warnings = exporters.write_bundle(records, fmt, typ, options or {}, {"id": "p1", "name": "Tiny corpus"}, path)
+            if artifact_type == "zip":
+                with zipfile.ZipFile(path) as archive:
+                    return artifact_type, warnings, {name: archive.read(name) for name in archive.namelist()}
+            return artifact_type, warnings, {fmt: path.read_bytes()}
+
+    def test_every_supported_format_and_type_renders_nonempty_records(self):
+        records = examples()
+        for fmt in exporters.FORMATS:
+            for typ in exporters.TYPES:
+                with self.subTest(format=fmt, dataset_type=typ):
+                    if typ not in self.supported[fmt]:
+                        with self.assertRaisesRegex(ValueError, "FORMAT_UNSUPPORTED"):
+                            exporters.validate(fmt, typ)
+                        continue
+                    artifact_type, _, files = self.export(fmt, typ, [records[typ]], {"dataset_type": typ})
+                    if fmt in {"json", "jsonl"}:
+                        parsed = json.loads(files[fmt]) if fmt == "json" else json.loads(files[fmt].splitlines()[0])
+                        self.assertTrue(parsed)
+                        if fmt == "jsonl" and typ == "dpo":
+                            self.assertEqual(parsed["type"], "preference")
+                            self.assertEqual(parsed["rejected"][0]["content"], "5")
+                    else:
+                        self.assertEqual(artifact_type, "zip")
+                        data = json.loads(files["data/train.jsonl"].splitlines()[0])
+                        self.assertTrue(data)
+                        self.assertIn("metadata.json", files)
+                        self.assertIn("losses.json", files)
+
+    def test_framework_rows_keep_type_specific_fields_where_the_shape_supports_them(self):
+        for fmt, types in self.supported.items():
+            if fmt in {"json", "jsonl", "sharegpt", "alpaca"}:
+                continue
+            for typ in types:
+                with self.subTest(format=fmt, dataset_type=typ):
+                    _, _, files = self.export(fmt, typ, [examples()[typ]], {"include_reasoning": False})
+                    row = json.loads(files["data/train.jsonl"].splitlines()[0])
+                    if fmt in {"axolotl", "trl", "unsloth"}:
+                        if typ == "dpo":
+                            if fmt == "axolotl":
+                                self.assertEqual(row["chosen"], "4")
+                                self.assertEqual(row["rejected"], "5")
+                            else:
+                                self.assertEqual(row["chosen"][0]["content"], "4")
+                                self.assertEqual(row["rejected"][0]["content"], "5")
+                        elif typ == "kto":
+                            self.assertEqual(row["label"], True)
+                            self.assertEqual(row["completion"] if fmt == "axolotl" else row["completion"][0]["content"], "4")
+                        elif typ == "rl":
+                            self.assertEqual(row["answer"], "4")
+                        else:
+                            self.assertEqual(row["messages"][1]["role"], "user")
+                            self.assertEqual(row["messages"][4]["tool_calls"][0]["function"]["name"], "calculator")
+                        self.assertIn("axolotl.yaml" if fmt == "axolotl" else "train.py", files)
+                    elif fmt == "llama-factory":
+                        if typ == "dpo":
+                            self.assertEqual(row["chosen"], {"role": "assistant", "content": "4"})
+                            self.assertEqual(row["rejected"]["content"], "5")
+                            info = json.loads(files["dataset_info.json"])
+                            self.assertTrue(info["tiny_corpus"]["ranking"])
+                        elif typ == "kto":
+                            self.assertEqual(row["label"], True)
+                            self.assertIn("4", row["messages"][-1]["content"])
+                        else:
+                            self.assertEqual(row["messages"][1]["role"], "user")
+                        self.assertIn("llamafactory.yaml", files)
+                    elif fmt == "ms-swift":
+                        if typ == "dpo":
+                            self.assertEqual(row["rejected_response"], "5")
+                            self.assertIn("4", row["messages"][-1]["content"])
+                        elif typ == "kto":
+                            self.assertEqual(row["label"], True)
+                            self.assertIn("4", row["messages"][-1]["content"])
+                        elif typ == "rl":
+                            self.assertEqual(row["solution"], "4")
+                    elif fmt == "openai-ft":
+                        if typ == "dpo":
+                            self.assertIn("4", row["preferred_output"][0]["content"])
+                            self.assertEqual(row["non_preferred_output"][0]["content"], "5")
+                        else:
+                            self.assertEqual(row["messages"][1]["role"], "user")
+
+    def test_canonical_roundtrip_preserves_semantics_and_applies_options(self):
+        for fmt in ("json", "jsonl"):
+            for typ, source in examples().items():
+                with self.subTest(format=fmt, dataset_type=typ):
+                    _, _, files = self.export(fmt, typ, [source], {"dataset_type": typ, "reasoning_style": "harmony"})
+                    row = json.loads(files[fmt]) if fmt == "json" else json.loads(files[fmt].splitlines()[0])
+                    if fmt == "json":
+                        row = row[0]
+                    self.assertEqual(row["type"], "preference" if typ == "dpo" else typ)
+                    self.assertEqual([m["role"] for m in row["messages"]], [m["role"] for m in source["messages"]])
+                    self.assertEqual(row["messages"][0]["content"], "Be exact.")
+                    if typ == "sft":
+                        self.assertEqual(row["messages"][2]["thinking"], "Add two and two.")
+                    if typ == "sft":
+                        self.assertEqual(row["messages"][1]["weight"], 0)
+                        self.assertEqual(row["messages"][4]["tool_calls"][0]["function"]["name"], "calculator")
+                        self.assertEqual(row["messages"][5]["tool_call_id"], "call-1")
+                    self.assertEqual(row.get("chosen", [{}])[0].get("thinking"), "The sum is four." if typ == "dpo" else None)
+
+    def test_unavailable_combinations_are_rejected(self):
+        for fmt, dataset_types in (("llama-factory", {"rl"}), ("openai-ft", {"kto", "rl"}), ("alpaca", {"kto", "rl"}), ("sharegpt", {"dpo", "kto", "rl"})):
+            for typ in dataset_types:
+                with self.subTest(format=fmt, dataset_type=typ), self.assertRaisesRegex(ValueError, "FORMAT_UNSUPPORTED"):
+                    exporters.validate(fmt, typ)
+
+    def test_splits_and_unsloth_warning_match_emitted_zip(self):
+        train = {**examples()["sft"], "split": "train"}
+        validation = {**examples()["sft"], "split": "validation"}
+        test = {**examples()["sft"], "split": "test"}
+        _, warnings, files = self.export("unsloth", "sft", [train, validation, test], {"split_files": True})
+        self.assertEqual({"data/train.jsonl", "data/validation.jsonl", "data/test.jsonl"}, {name for name in files if name.startswith("data/")})
+        self.assertEqual(["train", "validation", "test"], [json.loads(files[f"data/{split}.jsonl"].splitlines()[0])["messages"][1]["content"] and split for split in ("train", "validation", "test")])
+        self.assertIn("UNSLOTH_SPLITS_IGNORED", {item["code"] for item in warnings})
+
+    def test_alpaca_dpo_reports_rejected_loss_and_keeps_chosen(self):
+        source = {**examples()["dpo"], "messages": [message("system", "Be exact."), message("user", "Compute 2 + 2.")]}
+        _, warnings, files = self.export("alpaca", "dpo", [source])
+        row = json.loads(files["data/train.jsonl"].splitlines()[0])
+        self.assertIn("4", row["output"])
+        self.assertIn("ALPACA_DPO_REJECTED_DROPPED", {item["code"] for item in warnings})
+        self.assertIn("rejected continuation is omitted", next(item["detail"] for item in warnings if item["code"] == "ALPACA_DPO_REJECTED_DROPPED"))
+
+    @unittest.expectedFailure
+    def test_alpaca_dpo_uses_chosen_after_assistant_turn_in_prompt(self):
+        # Minimal repro: Alpaca DPO currently chooses the first assistant in
+        # messages, even though DPO's output must be derived from chosen.
+        source = {"type": "dpo", "messages": [message("user", "Question"), message("assistant", "Earlier context")], "chosen": [message("assistant", "Preferred")], "rejected": [message("assistant", "Rejected")]}
+        _, _, files = self.export("alpaca", "dpo", [source])
+        row = json.loads(files["data/train.jsonl"].splitlines()[0])
+        self.assertEqual(row["output"], "Preferred")
+
+    def test_sharegpt_sft_retains_role_order_and_warns_for_lost_fields(self):
+        _, warnings, files = self.export("sharegpt", "sft", [examples()["sft"]])
+        row = json.loads(files["data/train.jsonl"].splitlines()[0])
+        self.assertEqual([item["from"] for item in row["conversations"]], ["system", "human", "gpt", "gpt", "gpt", "observation"])
+        codes = {item["code"] for item in warnings}
+        self.assertTrue({"TOOLS_FLATTENED", "TOOL_CALL_IDS_DROPPED", "LOSS_MASKS_DROPPED"}.issubset(codes))
+
+
+if __name__ == "__main__":
+    unittest.main()
