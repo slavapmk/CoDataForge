@@ -4,14 +4,24 @@ CoDataForge is a server-backed workspace for creating and reviewing training con
 
 ## Local Compose startup
 
+Use Docker Compose v2.24.4 or later. The proxy override uses `!override` to remove the base frontend port publication.
+
 1. Copy `backend/.env.example` to a private `.env` file and replace the placeholder database password with a strong random URL-safe value, such as 32 random bytes encoded as hexadecimal. Keep `POSTGRES_PASSWORD` and the password in `CDF_DATABASE_URL` identical.
 2. For local HTTP on a trusted machine, set `CDF_COOKIE_SECURE=false` in `.env`. For HTTPS behind a TLS proxy, keep it `true`.
 3. Run `docker compose up --build -d` from the repository root.
 4. Open `http://127.0.0.1:8080`. The first empty database creates the one-time `admin` / `admin` account. Immediately replace both values using the forced credential form before exposing the service.
 
-The frontend container listens on port 80 and proxies `/api/` to the API on the internal Compose network. The published port binds to loopback by default. An external NGINX can proxy to `127.0.0.1:8080` and terminate TLS; it must overwrite `X-Forwarded-Proto` with the client-facing scheme and `X-Forwarded-For` with the client address. The frontend forwards those values to the API. Set `CDF_TRUSTED_PROXY_IPS` to the frontend container source address as seen by the API, which can be inspected with `docker network inspect codataforge_default`. To attach the frontend to a pre-created external Docker network, run `docker network create codataforge-proxy` once and start with `docker compose -f docker-compose.yaml -f docker-compose.proxy.yaml up --build -d`. Do not publish PostgreSQL or the API port to the host.
+The frontend container listens on port 80 and proxies `/api/` to the API on the internal Compose network. The published port binds to loopback by default. An external NGINX can proxy to `127.0.0.1:8080` and terminate TLS; it must overwrite `X-Forwarded-Proto` with the client-facing scheme and `X-Forwarded-For` with the client address. The frontend forwards those values to the API. Set `CDF_TRUSTED_PROXY_IPS` to the frontend container source address as seen by the API, which can be inspected with `docker network inspect codataforge_default`. To attach the frontend to a pre-created external Docker network, run `docker network create codataforge-proxy` once and start with `docker compose -f docker-compose.yaml -f docker-compose.proxy.yaml up --build -d`. The proxy configuration removes the frontend host port; the proxy must reach it on the external network. Do not publish PostgreSQL or the API port to the host.
 
 Only Uvicorn peers listed in `CDF_TRUSTED_PROXY_IPS` are trusted to supply forwarded headers. Leave it empty for direct local access. For an external proxy, allow the frontend container's address, not a public client range. The frontend is the API's immediate peer and only it should be trusted to forward client scheme and address. Keep the proxy network private to the frontend and the trusted TLS proxy.
+
+To inspect the resolved configuration on the authorized host without starting containers, run the following from the repository root with the intended `.env` in place. Compose configuration output can contain credentials; do not share it. The base frontend must have a `127.0.0.1` port binding, while the proxy configuration must have no frontend `ports`. Both configurations should show `unless-stopped` for db, api, worker and frontend, `no` for migrate, and the intended `CDF_SESSION_DAYS` for api (30 when unset or empty).
+
+```sh
+docker compose version
+docker compose -f docker-compose.yaml config
+docker compose -f docker-compose.yaml -f docker-compose.proxy.yaml config
+```
 
 ## Persistence and backups
 

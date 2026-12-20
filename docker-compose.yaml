@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-codataforge}
       POSTGRES_USER: ${POSTGRES_USER:-codataforge}
@@ -29,6 +30,7 @@ services:
     environment:
       CDF_DATABASE_URL: ${CDF_DATABASE_URL:?Set CDF_DATABASE_URL in the root .env file}
       CDF_COOKIE_SECURE: ${CDF_COOKIE_SECURE:-true}
+      CDF_SESSION_DAYS: ${CDF_SESSION_DAYS:-30}
       CDF_REGISTRATION_ENABLED: ${CDF_REGISTRATION_ENABLED:-true}
       CDF_BOOTSTRAP_ADMIN_ENABLED: ${CDF_BOOTSTRAP_ADMIN_ENABLED:-true}
       CDF_TRUSTED_PROXY_IPS: ${CDF_TRUSTED_PROXY_IPS:-}
