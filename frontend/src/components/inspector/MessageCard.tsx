@@ -20,6 +20,7 @@ import {
 import { Switch } from '@/components/ui/Controls';
 import { Tip } from '@/components/ui/Tooltip';
 import { ToolCallEditor, autoRows, generateCallId } from './ToolCallEditor';
+import { preferredLocale, translate } from '@/lib/locale';
 
 const ALL_ROLES: Role[] = ['system', 'developer', 'user', 'assistant', 'tool'];
 
@@ -58,6 +59,8 @@ export function MessageCard({
   allowedRoles,
   priorToolCallIds,
 }: MessageCardProps) {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [reasoningOpen, setReasoningOpen] = useState(true);
   const reasoningTokens = useTextTokenCount(message.reasoning ?? null);
   const isAssistant = message.role === 'assistant';
@@ -95,7 +98,7 @@ export function MessageCard({
       <div className="flex items-center gap-1 border-b border-hairline px-2 py-1.5">
         <Select value={message.role} onValueChange={(v) => setRole(v as Role)}>
           <SelectTrigger
-            aria-label="Message role"
+            aria-label={t('messageRole')}
             className={cn(
               'h-5 w-auto gap-1 px-1.5 font-mono text-[11px] font-medium uppercase tracking-wide',
               ROLE_CHIP[message.role],
@@ -106,7 +109,7 @@ export function MessageCard({
           <SelectContent>
             {roles.map((role) => (
               <SelectItem key={role} value={role}>
-                {role}
+                {t((`role_${role}`) as 'role_user')}
               </SelectItem>
             ))}
           </SelectContent>
@@ -114,9 +117,9 @@ export function MessageCard({
 
         <div className="ml-auto flex items-center gap-0.5">
           {showWeight && isAssistant && (
-            <Tip label="Include in training loss">
+            <Tip label={t('includeTrainingLoss')}>
               <Switch
-                aria-label="Include in training loss"
+                aria-label={t('includeTrainingLoss')}
                 checked={message.weight !== 0}
                 onCheckedChange={(checked) =>
                   onChange({ ...message, weight: checked ? 1 : 0 })
@@ -125,37 +128,37 @@ export function MessageCard({
               />
             </Tip>
           )}
-          <Tip label="Move up">
+          <Tip label={t('moveMessageUp')}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
               disabled={!canMoveUp}
               onClick={() => onMove(-1)}
-              aria-label="Move message up"
+              aria-label={t('moveMessageUp')}
             >
               <ArrowUp />
             </Button>
           </Tip>
-          <Tip label="Move down">
+          <Tip label={t('moveMessageDown')}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
               disabled={!canMoveDown}
               onClick={() => onMove(1)}
-              aria-label="Move message down"
+              aria-label={t('moveMessageDown')}
             >
               <ArrowDown />
             </Button>
           </Tip>
-          <Tip label="Delete message">
+          <Tip label={t('deleteMessage')}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7 hover:text-danger"
               onClick={onDelete}
-              aria-label="Delete message"
+              aria-label={t('deleteMessage')}
             >
               <X />
             </Button>
@@ -168,8 +171,8 @@ export function MessageCard({
           value={message.content}
           onChange={(e) => onChange({ ...message, content: e.target.value })}
           rows={autoRows(message.content)}
-          placeholder={`${message.role} content…`}
-          aria-label={`${message.role} message content`}
+          placeholder={t('messageContentPlaceholder').replace('{role}', t((`role_${message.role}`) as 'role_user'))}
+          aria-label={t('messageContentLabel').replace('{role}', t((`role_${message.role}`) as 'role_user'))}
           className="min-h-0 py-1.5"
         />
 
@@ -189,18 +192,18 @@ export function MessageCard({
                       reasoningOpen && 'rotate-90',
                     )}
                   />
-                  <span className="tech-label">Reasoning trace</span>
+                  <span className="tech-label">{t('reasoningTrace')}</span>
                 </button>
                 <span className="font-mono text-[11px] tabular-nums text-ink-faint">
                   {reasoningTokens == null ? '·' : fmtNum(reasoningTokens)} tok
                 </span>
-                <Tip label="Remove reasoning trace">
+                <Tip label={t('removeReasoningTrace')}>
                   <Button
                     variant="ghost"
                     size="icon"
                     className="ml-auto h-6 w-6 hover:text-danger"
                     onClick={removeReasoning}
-                    aria-label="Remove reasoning trace"
+                    aria-label={t('removeReasoningTrace')}
                   >
                     <X />
                   </Button>
@@ -211,8 +214,8 @@ export function MessageCard({
                   value={message.reasoning}
                   onChange={(e) => onChange({ ...message, reasoning: e.target.value })}
                   rows={autoRows(message.reasoning)}
-                  placeholder="Model thinking…"
-                  aria-label="Reasoning trace"
+                  placeholder={t('modelThinking')}
+                  aria-label={t('reasoningTrace')}
                   className="mt-1.5 min-h-0 border-l-2 border-l-ember-600/60 py-1.5"
                 />
               )}
@@ -224,7 +227,7 @@ export function MessageCard({
               className="self-start text-ink-faint hover:text-ink"
               onClick={() => onChange({ ...message, reasoning: '' })}
             >
-              <Plus /> Add reasoning trace
+              <Plus /> {t('addReasoningTrace')}
             </Button>
           ))}
 
@@ -255,7 +258,7 @@ export function MessageCard({
                 ])
               }
             >
-              <Plus /> Add tool call
+              <Plus /> {t('addToolCall')}
             </Button>
           </>
         )}
@@ -263,12 +266,12 @@ export function MessageCard({
         {message.role === 'tool' && (
           <div>
             <div className="flex items-center gap-2">
-              <span className="tech-label shrink-0">Tool call id</span>
+              <span className="tech-label shrink-0">{t('toolCallId')}</span>
               <Input
                 value={message.toolCallId ?? ''}
                 onChange={(e) => onChange({ ...message, toolCallId: e.target.value })}
                 placeholder="call_…"
-                aria-label="Tool call id"
+                aria-label={t('toolCallId')}
                 className={cn(
                   'h-7 flex-1 font-mono text-xs',
                   toolCallIdUnmatched && 'border-warn/60 text-warn',
@@ -278,7 +281,7 @@ export function MessageCard({
             {toolCallIdUnmatched && (
               <p className="mt-1 flex items-center gap-1 text-xs text-warn">
                 <TriangleAlert className="size-3.5 shrink-0" />
-                No matching tool call in a prior assistant turn
+                {t('noMatchingToolCall')}
               </p>
             )}
           </div>

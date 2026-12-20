@@ -21,6 +21,7 @@ import type { DatasetType, Example, Message, SplitName } from '@/engine/types';
 import { useExampleTokenCount } from '@/lib/tokensLazy';
 import { useExample } from '@/lib/hooks';
 import { useUiStore } from '@/lib/store';
+import { preferredLocale, translate } from '@/lib/locale';
 import {
   deleteExamples,
   duplicateExample,
@@ -123,7 +124,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 }
 
-const DISCARD_PROMPT = 'Discard unsaved changes?';
 
 export function InspectorPanel({
   exampleId,
@@ -131,6 +131,8 @@ export function InspectorPanel({
   filteredIds,
   onNavigate,
 }: InspectorPanelProps) {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const example = useExample(exampleId);
 
   const [draftState, setDraftState] = useState<DraftState | null>(null);
@@ -212,14 +214,14 @@ export function InspectorPanel({
     return (
       <div className="flex h-full flex-col">
         <div className="panel-header">
-          <span className="tech-label">Example</span>
-          <Tip label="Close">
+          <span className="tech-label">{t('inspectorExample')}</span>
+          <Tip label={t('close')}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
               onClick={onClose}
-              aria-label="Close inspector"
+              aria-label={t('closeInspector')}
             >
               <X />
             </Button>
@@ -241,12 +243,12 @@ export function InspectorPanel({
 
   const go = (id: string | null) => {
     if (!id || !onNavigate) return;
-    if (dirty && !window.confirm(DISCARD_PROMPT)) return;
+    if (dirty && !window.confirm(t('discardUnsaved'))) return;
     onNavigate(id);
   };
 
   const handleClose = () => {
-    if (dirty && !window.confirm(DISCARD_PROMPT)) return;
+    if (dirty && !window.confirm(t('discardUnsaved'))) return;
     onClose();
   };
 
@@ -261,9 +263,9 @@ export function InspectorPanel({
           ? { ...prev, baseline: JSON.stringify(prev.draft) }
           : prev,
       );
-      toast.success('Saved');
+      toast.success(t('savedToast'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Save failed');
+      toast.error(err instanceof Error ? err.message : t('saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -272,14 +274,14 @@ export function InspectorPanel({
   const revert = () => setDraftState(initDraftState(example));
 
   const handleDuplicate = async () => {
-    if (dirty && !window.confirm(DISCARD_PROMPT)) return;
+    if (dirty && !window.confirm(t('discardUnsaved'))) return;
     let newId: string | null = null;
     await withUndo('Duplicate example', [], async () => {
       newId = await duplicateExample(example.id);
       return newId ? [newId] : [];
     });
     if (newId) {
-      toast.success('Example duplicated');
+      toast.success(t('exampleDuplicated'));
       onNavigate?.(newId);
     }
   };
@@ -287,7 +289,7 @@ export function InspectorPanel({
   const handleDelete = async () => {
     await withUndo('Delete example', [example.id], () => deleteExamples([example.id]));
     setConfirmOpen(false);
-    toast.success('Example deleted', { description: 'Press Ctrl+Z to undo.' });
+    toast.success(t('exampleDeleted'), { description: t('pressUndo') });
     onClose();
   };
 
@@ -329,7 +331,7 @@ export function InspectorPanel({
     >
       <div className="panel-header">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="tech-label">Example</span>
+          <span className="tech-label">{t('inspectorExample')}</span>
           <Tip label={<span className="font-mono text-[11px]">{example.id}</span>}>
             <span className="font-mono text-xs text-ink-dim">
               {example.id.slice(0, 8)}
@@ -338,81 +340,81 @@ export function InspectorPanel({
           <TypeBadge type={example.type} />
         </div>
         <div className="flex items-center gap-0.5">
-          <Tip label="Previous (k)">
+          <Tip label={`${t('previousExample')} (k)`}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
               disabled={!prevId || !onNavigate}
               onClick={() => go(prevId)}
-              aria-label="Previous example"
+              aria-label={t('previousExample')}
             >
               <ChevronUp />
             </Button>
           </Tip>
-          <Tip label="Next (j)">
+          <Tip label={`${t('nextExample')} (j)`}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
               disabled={!nextId || !onNavigate}
               onClick={() => go(nextId)}
-              aria-label="Next example"
+              aria-label={t('nextExample')}
             >
               <ChevronDown />
             </Button>
           </Tip>
-          <Tip label={example.flagged ? 'Remove flag' : 'Flag for review'}>
+          <Tip label={example.flagged ? t('removeFlag') : t('flagForReview')}>
             <Button
               variant="ghost"
               size="icon"
               className={cn('h-7 w-7', example.flagged && 'text-danger hover:text-danger')}
               onClick={() => void setFlagged([example.id], !example.flagged)}
-              aria-label={example.flagged ? 'Remove flag' : 'Flag example'}
+              aria-label={example.flagged ? t('removeFlag') : t('flagExample')}
             >
               <Flag className={cn(example.flagged && 'fill-current')} />
             </Button>
           </Tip>
-          <Tip label={example.reviewed ? 'Mark as not reviewed' : 'Mark as reviewed'}>
+          <Tip label={example.reviewed ? t('markNotReviewed') : t('markReviewed')}>
             <Button
               variant="ghost"
               size="icon"
               className={cn('h-7 w-7', example.reviewed && 'text-ok hover:text-ok')}
               onClick={() => void setReviewed([example.id], !example.reviewed)}
-              aria-label={example.reviewed ? 'Mark as not reviewed' : 'Mark as reviewed'}
+              aria-label={example.reviewed ? t('markNotReviewed') : t('markReviewed')}
             >
               <CheckCircle2 />
             </Button>
           </Tip>
-          <Tip label="Duplicate example">
+          <Tip label={t('duplicateExample')}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
               onClick={() => void handleDuplicate()}
-              aria-label="Duplicate example"
+              aria-label={t('duplicateExample')}
             >
               <Copy />
             </Button>
           </Tip>
-          <Tip label="Delete example">
+          <Tip label={t('deleteExample')}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7 hover:text-danger"
               onClick={() => setConfirmOpen(true)}
-              aria-label="Delete example"
+              aria-label={t('deleteExample')}
             >
               <Trash2 />
             </Button>
           </Tip>
-          <Tip label="Close">
+          <Tip label={t('close')}>
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
               onClick={handleClose}
-              aria-label="Close inspector"
+              aria-label={t('closeInspector')}
             >
               <X />
             </Button>
@@ -426,16 +428,16 @@ export function InspectorPanel({
             value={example.split}
             onValueChange={(v) => void setSplitForExamples([example.id], v as SplitName)}
           >
-            <SelectTrigger className="h-7 w-28 px-2 text-xs" aria-label="Split">
+            <SelectTrigger className="h-7 w-28 px-2 text-xs" aria-label={t('splitLabel')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="train">Train</SelectItem>
-              <SelectItem value="validation">Validation</SelectItem>
-              <SelectItem value="test">Test</SelectItem>
+              <SelectItem value="train">{t('splitTrain')}</SelectItem>
+              <SelectItem value="validation">{t('splitValidation')}</SelectItem>
+              <SelectItem value="test">{t('splitTest')}</SelectItem>
             </SelectContent>
           </Select>
-          <Tip label="Approximate count, o200k vocabulary">
+          <Tip label={t('approximateCount')}>
             <span className="font-mono text-xs tabular-nums text-ink-dim">
               {fmtNum(draftTokens)} tok
             </span>
@@ -454,7 +456,7 @@ export function InspectorPanel({
               <button
                 type="button"
                 onClick={() => removeTag(tag)}
-                aria-label={`Remove tag ${tag}`}
+                aria-label={t('removeTagLabel').replace('{tag}', tag)}
                 className="text-ink-faint transition-colors duration-100 hover:text-danger"
               >
                 <X className="size-2.5" />
@@ -471,8 +473,8 @@ export function InspectorPanel({
             <Input
               value={tagInput}
               onChange={(e) => setTagInput(e.target.value)}
-              placeholder="Add tag"
-              aria-label="Add tag"
+              placeholder={t('addTagLabel')}
+              aria-label={t('addTagLabel')}
               className="h-6 w-24 px-1.5 font-mono text-[11px]"
             />
           </form>
@@ -515,7 +517,7 @@ export function InspectorPanel({
       </div>
 
       <div className="flex items-center gap-2 border-t border-hairline px-3 py-2">
-        {dirty && <span className="text-xs text-ink-dim">Unsaved changes</span>}
+        {dirty && <span className="text-xs text-ink-dim">{t('unsavedChanges')}</span>}
         <div className="ml-auto flex items-center gap-2">
           <Button variant="ghost" size="sm" disabled={!dirty || saving} onClick={revert}>
             Revert
@@ -530,7 +532,7 @@ export function InspectorPanel({
               disabled={!dirty || saving}
               onClick={() => void handleSave()}
             >
-              <Save /> Save
+              <Save /> {t('saveChanges')}
             </Button>
           </Tip>
         </div>
@@ -538,18 +540,18 @@ export function InspectorPanel({
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent
-          title="Delete this example?"
-          description="You can undo with Ctrl+Z."
+          title={t('deleteExampleQuestion')}
+          description={t('undoHelp')}
         >
           <p className="text-[13px] leading-relaxed text-ink-dim">
-            This removes the example from the project.
+            {t('removeExampleHelp')}
           </p>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirmOpen(false)}>
               Cancel
             </Button>
             <Button variant="danger" onClick={() => void handleDelete()}>
-              <Trash2 /> Delete
+              <Trash2 /> {t('deleteExample')}
             </Button>
           </DialogFooter>
         </DialogContent>

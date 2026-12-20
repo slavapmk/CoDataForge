@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { fmtNum } from '@/lib/utils';
+import { preferredLocale, translate } from '@/lib/locale';
 
 export interface FilterBarProps {
   /** Raw (un-debounced) search text. */
@@ -36,6 +37,8 @@ export function FilterBar({
   filteredCount,
   totalCount,
 }: FilterBarProps) {
+  const locale = preferredLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const split = filters.split ?? 'all';
   const type = filters.type ?? 'all';
   const hasActiveFilters =
@@ -48,7 +51,7 @@ export function FilterBar({
   return (
     <div
       role="toolbar"
-      aria-label="Example filters"
+      aria-label={t('exampleFilters')}
       className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface px-3 py-2"
     >
       <div className="relative w-60">
@@ -59,8 +62,8 @@ export function FilterBar({
         <Input
           value={searchInput}
           onChange={(e) => onSearchInputChange(e.target.value)}
-          placeholder="Search content, tags…"
-          aria-label="Search content and tags"
+          placeholder={t('searchContentTags')}
+          aria-label={t('searchContentTags')}
           className="h-8 pl-8 text-[13px]"
         />
       </div>
@@ -69,14 +72,14 @@ export function FilterBar({
         value={split}
         onValueChange={(v) => onPatch({ split: v as SplitName | 'all' })}
       >
-        <SelectTrigger className="h-8 w-32 text-[13px]" aria-label="Filter by split">
-          <SelectValue placeholder="All splits" />
+        <SelectTrigger className="h-8 w-32 text-[13px]" aria-label={t('filterBySplit')}>
+          <SelectValue placeholder={t('allSplits')} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">All splits</SelectItem>
-          <SelectItem value="train">Train</SelectItem>
-          <SelectItem value="validation">Validation</SelectItem>
-          <SelectItem value="test">Test</SelectItem>
+          <SelectItem value="all">{t('allSplits')}</SelectItem>
+          <SelectItem value="train">{t('splitTrain')}</SelectItem>
+          <SelectItem value="validation">{t('splitValidation')}</SelectItem>
+          <SelectItem value="test">{t('splitTest')}</SelectItem>
         </SelectContent>
       </Select>
 
@@ -84,11 +87,11 @@ export function FilterBar({
         value={type}
         onValueChange={(v) => onPatch({ type: v as DatasetType | 'all' })}
       >
-        <SelectTrigger className="h-8 w-28 text-[13px]" aria-label="Filter by dataset type">
-          <SelectValue placeholder="All types" />
+        <SelectTrigger className="h-8 w-28 text-[13px]" aria-label={t('filterByType')}>
+          <SelectValue placeholder={t('allTypes')} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">All types</SelectItem>
+          <SelectItem value="all">{t('allTypes')}</SelectItem>
           <SelectItem value="sft">SFT</SelectItem>
           <SelectItem value="preference">DPO</SelectItem>
           <SelectItem value="kto">KTO</SelectItem>
@@ -103,7 +106,7 @@ export function FilterBar({
         onClick={() => onPatch({ flaggedOnly: !filters.flaggedOnly })}
       >
         <Flag />
-        Flagged
+        {t('flagged')}
       </Button>
       <Button
         size="xs"
@@ -112,20 +115,20 @@ export function FilterBar({
         onClick={() => onPatch({ withIssuesOnly: !filters.withIssuesOnly })}
       >
         <TriangleAlert />
-        Has issues
+        {t('hasIssues')}
       </Button>
 
       <div className="ml-auto flex items-center gap-2">
         {hasActiveFilters && (
           <Button size="xs" variant="ghost" onClick={onClear}>
-            Clear
+            {t('clearFilters')}
           </Button>
         )}
         <span className="font-mono text-xs tabular-nums text-ink-dim">
           {fmtNum(filteredCount)}
           <span className="text-ink-faint"> / {fmtNum(totalCount)}</span>
         </span>
-        <span className="tech-label">examples</span>
+        <span className="tech-label">{t('examplesLabel')}</span>
       </div>
     </div>
   );
