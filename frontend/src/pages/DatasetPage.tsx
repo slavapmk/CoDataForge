@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import type { DatasetType, Message } from '@/engine/types';
@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { DatasetLoader } from '@/lib/datasetLoader';
 
 type ConversationData = { type: DatasetType; messages: Message[]; [key: string]: unknown };
 type DatasetError = { kind: 'api'; reason: unknown } | { kind: 'key'; key: 'bulkTagsEmpty' };
@@ -22,13 +23,10 @@ export function DatasetPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const userId = useAuthUserId();
   const [params, setParams] = useSearchParams();
-  const [items, setItems] = useState<ServerConversationSummary[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
   const [active, setActive] = useState<ServerConversation<ConversationData> | null>(null);
   const [createdLease, setCreatedLease] = useState<{ id: string; token: string } | null>(null);
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [status, setStatus] = useState<ConversationStatus | ''>((params.get('status') as ConversationStatus) || '');
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
   const [canPermanentlyDelete, setCanPermanentlyDelete] = useState(false);
@@ -64,21 +62,22 @@ export function DatasetPage() {
     });
   }, [active]);
 
-  const load = useCallback(async (append = false) => {
-    if (!projectId) return;
-    setLoading(!append);
-    setError(null);
-    try {
-      const page = await conversationsApi.list(projectId, { cursor: append ? cursor : null, limit: 50, status: status || undefined, q: query || undefined, include_trash: showTrash });
-      setItems((current) => append ? [...current, ...page.items] : page.items);
-      setCursor(page.next_cursor);
-    } catch (reason) { setError({ kind: 'api', reason }); }
-    finally { setLoading(false); }
-  }, [projectId, cursor, status, query, showTrash]);
+  const loaderRef = useRef<DatasetLoader<{ projectId: string; status: ConversationStatus | ''; query: string; showTrash: boolean }, ServerConversationSummary> | null>(null);
+  if (!loaderRef.current) loaderRef.current = new DatasetLoader((filter, cursor) => conversationsApi.list(filter.projectId, { cursor, limit: 50, status: filter.status || undefined, q: filter.query || undefined, include_trash: filter.showTrash }));
+  const loader = loaderRef.current;
+  const listState = useSyncExternalStore(loader.subscribe, loader.snapshot, loader.snapshot);
+  const listKey = JSON.stringify([projectId, status, query, showTrash]);
+  // Hide the previous filter immediately, before the next effect starts its request.
+  const currentList = listState.key === listKey ? listState : { items: [], cursor: null, loading: true, error: null, failedAppend: false };
+  const { items, cursor, loading } = currentList;
+  const load = useCallback((append = false) => loader.load(append), [loader]);
 
   useEffect(() => { if (projectId) void projectsApi.get(projectId).then((project) => { setCanPermanentlyDelete(project.my_role === 'owner' || project.my_role === 'co_owner'); setCanEdit(project.my_role !== 'reader'); }).catch(() => { setCanPermanentlyDelete(false); setCanEdit(false); }); }, [projectId]);
 
-  useEffect(() => { void load(false); }, [projectId, status, query, showTrash]);
+  useEffect(() => {
+    if (projectId) void loader.start(listKey, { projectId, status, query, showTrash });
+    return loader.invalidate;
+  }, [loader, listKey, projectId, status, query, showTrash]);
   useEffect(() => {
     const id = params.get('ex');
     if (!projectId || !id) { setActive(null); return; }
@@ -166,10 +165,11 @@ export function DatasetPage() {
       {Object.keys(selected).length > 0 && <><span className="text-xs text-ink-dim">{Object.keys(selected).length} {t('selectedCount')}</span><Input className="h-8 w-36" value={addTags} onChange={(event) => setAddTags(event.target.value)} placeholder={t('addTags')} aria-label={t('addTags')} /><Input className="h-8 w-36" value={removeTags} onChange={(event) => setRemoveTags(event.target.value)} placeholder={t('removeTags')} aria-label={t('removeTags')} /><Button size="xs" variant="outline" disabled={bulkBusy} onClick={() => void runBulk('tags')}>{t('applyTags')}</Button><select className="h-8 rounded border border-hairline bg-surface px-2 text-xs" value={split} onChange={(event) => setSplit(event.target.value as typeof split)} aria-label={t('bulkSplit')}><option value="train">{t('splitTrain')}</option><option value="validation">{t('splitValidation')}</option><option value="test">{t('splitTest')}</option></select><Button size="xs" variant="outline" disabled={bulkBusy} onClick={() => void runBulk('split')}>{t('applySplit')}</Button><Button size="xs" variant="danger" disabled={bulkBusy} onClick={() => void runBulk('trash')}>{t('bulkTrash')}</Button><Button size="xs" variant="ghost" onClick={() => setSelected({})}>{t('clearSelection')}</Button></>}
     </div>}
     {error !== null && <p inert={isMobile && Boolean(active)} aria-hidden={isMobile && Boolean(active)} role="alert" className="m-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{error.kind === 'api' ? apiErrorText(error.reason, locale) : t(error.key)}</p>}
+    {currentList.error !== null && <div inert={isMobile && Boolean(active)} aria-hidden={isMobile && Boolean(active)} role="alert" className="m-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{apiErrorText(currentList.error, locale)} <Button size="xs" variant="outline" onClick={() => void load(currentList.failedAppend)}>{t('retry')}</Button></div>}
     {bulkResults.length > 0 && <section inert={isMobile && Boolean(active)} aria-hidden={isMobile && Boolean(active)} className="mx-3 my-2 rounded border border-hairline bg-surface-2 p-2" aria-live="polite"><p className="text-sm font-medium">{t('bulkComplete')}: {bulkResults.filter((row) => row.state === 'updated').length} {t('bulkUpdated')}, {bulkResults.filter((row) => row.state === 'skipped').length} {t('bulkSkipped')}</p><ul className="mt-1 space-y-1 text-xs">{bulkResults.filter((row) => row.state === 'skipped').map((row) => <li key={row.id} className="flex flex-wrap gap-x-2"><span className="font-mono">{row.id.slice(0, 8)}</span><span>{t('bulkSkipped')}</span><span>{row.reason_code ? t((`bulkReason_${row.reason_code.toLowerCase()}`) as 'bulkReason_lease_busy' | 'bulkReason_version_conflict' | 'bulkReason_not_found' | 'bulkReason_project_forbidden' | 'bulkReason_in_trash') : t('requestError')}</span>{row.current_version !== null && <span>{t('bulkVersion')}: v{row.current_version}</span>}</li>)}</ul></section>}
     <div className="flex min-h-0 flex-1">
       <section inert={isMobile && Boolean(active)} aria-hidden={isMobile && Boolean(active)} className="min-h-0 flex-1 overflow-auto" aria-label={t('conversations')}>
-        {loading && items.length === 0 ? <div className="grid h-48 place-items-center"><Spinner /></div> : items.length === 0 ? <EmptyState icon={Plus} title={showTrash ? t('trashEmpty') : t('noConversations')} description={showTrash ? '' : t('createConversation')} action={!showTrash && canEdit ? <Button onClick={() => void create()}><Plus /> {t('newConversation')}</Button> : undefined} /> : <div role="list" className="divide-y divide-hairline">{items.map((item) => <div key={item.id} role="listitem" className="flex items-center gap-2 px-3 py-2 hover:bg-surface-2">{canEdit && !showTrash && <input type="checkbox" checked={selected[item.id] !== undefined} onChange={(event) => toggleSelected(item, event.target.checked)} aria-label={`${t('selectConversation')} ${item.preview ?? item.id}`} /> }<button data-conversation-id={item.id} onClick={() => !showTrash && select(item.id)} disabled={showTrash} className="flex min-w-0 flex-1 items-center gap-3 text-left"><span className="w-16 shrink-0 text-xs text-ink-dim">{t(item.status)}</span><span className="min-w-0 flex-1 truncate text-sm text-ink">{item.preview || t('untitledConversation')}</span><span className="text-xs text-ink-faint">v{item.version}</span></button>{canEdit && (showTrash ? <><Button size="xs" onClick={() => void conversationsApi.untrash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason }))}>{locale === 'ru' ? 'Восстановить' : 'Restore'}</Button>{canPermanentlyDelete && <Button size="xs" variant="danger" onClick={() => { if (window.confirm(locale === 'ru' ? 'Удалить диалог навсегда?' : 'Permanently delete this conversation?')) void conversationsApi.permanentlyDelete(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'Удалить навсегда' : 'Delete permanently'}</Button>}</> : <Button size="xs" variant="ghost" onClick={() => { if (window.confirm(locale === 'ru' ? 'Переместить диалог в корзину?' : 'Move this conversation to trash?')) void conversationsApi.trash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'В корзину' : 'Trash'}</Button>)}</div>)}</div>}
+        {loading && items.length === 0 ? <div className="grid h-48 place-items-center"><Spinner /></div> : items.length === 0 && currentList.error !== null ? null : items.length === 0 ? <EmptyState icon={Plus} title={showTrash ? t('trashEmpty') : t('noConversations')} description={showTrash ? '' : t('createConversation')} action={!showTrash && canEdit ? <Button onClick={() => void create()}><Plus /> {t('newConversation')}</Button> : undefined} /> : <div role="list" className="divide-y divide-hairline">{items.map((item) => <div key={item.id} role="listitem" className="flex items-center gap-2 px-3 py-2 hover:bg-surface-2">{canEdit && !showTrash && <input type="checkbox" checked={selected[item.id] !== undefined} onChange={(event) => toggleSelected(item, event.target.checked)} aria-label={`${t('selectConversation')} ${item.preview ?? item.id}`} /> }<button data-conversation-id={item.id} onClick={() => !showTrash && select(item.id)} disabled={showTrash} className="flex min-w-0 flex-1 items-center gap-3 text-left"><span className="w-16 shrink-0 text-xs text-ink-dim">{t(item.status)}</span><span className="min-w-0 flex-1 truncate text-sm text-ink">{item.preview || t('untitledConversation')}</span><span className="text-xs text-ink-faint">v{item.version}</span></button>{canEdit && (showTrash ? <><Button size="xs" onClick={() => void conversationsApi.untrash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason }))}>{locale === 'ru' ? 'Восстановить' : 'Restore'}</Button>{canPermanentlyDelete && <Button size="xs" variant="danger" onClick={() => { if (window.confirm(locale === 'ru' ? 'Удалить диалог навсегда?' : 'Permanently delete this conversation?')) void conversationsApi.permanentlyDelete(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'Удалить навсегда' : 'Delete permanently'}</Button>}</> : <Button size="xs" variant="ghost" onClick={() => { if (window.confirm(locale === 'ru' ? 'Переместить диалог в корзину?' : 'Move this conversation to trash?')) void conversationsApi.trash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'В корзину' : 'Trash'}</Button>)}</div>)}</div>}
         {cursor && <div className="flex justify-center p-3"><Button variant="outline" disabled={loading} onClick={() => void load(true)}>{loading ? t('wait') : t('loadMore')}</Button></div>}
       </section>
       {active && <ServerConversationPanel key={active.id} projectId={projectId} userId={userId} canEdit={canEdit} conversation={active} initialLeaseToken={createdLease?.id === active.id ? createdLease.token : undefined} onClose={() => select(null)} onSaved={(saved) => { setActive(saved as ServerConversation<ConversationData>); void load(false); }} />}
