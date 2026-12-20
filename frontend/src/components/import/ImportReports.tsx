@@ -14,6 +14,7 @@ export function ImportReports({ userId, projectId }: { userId: string | null; pr
   const [downloading, setDownloading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
 
   useEffect(() => {
     const refresh = () => setReceipts(projectReceipts(localStorage, userId, projectId));
@@ -41,7 +42,7 @@ export function ImportReports({ userId, projectId }: { userId: string | null; pr
     };
     window.addEventListener('codataforge:retry-import-recovery', retry);
     return () => { window.removeEventListener('codataforge:retry-import-recovery', retry); stop(); clearImportPollBudget(userId, projectId); };
-  }, [userId, projectId]);
+  }, [userId, projectId, recoveryAttempt]);
 
   async function download(id: string) {
     setError(null);
@@ -73,7 +74,7 @@ export function ImportReports({ userId, projectId }: { userId: string | null; pr
         {receipt.state !== 'queued' && receipt.state !== 'running' && <Button size="sm" variant="outline" aria-label={`${t('downloadReport')} ${receipt.jobId}`} disabled={downloading !== null} onClick={() => void download(receipt.jobId!)}>{downloading === receipt.jobId ? t('wait') : t('downloadReport')}</Button>}
       </li>;
     })}</ul>
-    {paused && <p className="mt-2 text-sm text-ink-dim" role="status">{t('serverImportRecoveryPaused')}</p>}
+    {paused && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-dim"><p role="status">{t('serverImportRecoveryPaused')}</p><Button size="sm" variant="outline" onClick={() => { clearImportPollBudget(userId!, projectId); setPaused(false); setRecoveryAttempt((n) => n + 1); }}>{t('retry')}</Button></div>}
     {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
   </section>;
 }
