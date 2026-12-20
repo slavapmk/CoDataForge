@@ -233,7 +233,7 @@ class BulkConversationItem(BaseModel):
 
 
 class BulkConversationsRequest(BaseModel):
-    operation: str = Field(pattern="^(tags|split|trash)$")
+    operation: str = Field(pattern="^(tags|split|trash|restore)$")
     items: list[BulkConversationItem] = Field(min_length=1, max_length=100)
     confirm: bool = False
     add_tags: list[str] = Field(default_factory=list, max_length=100)

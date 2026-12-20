@@ -766,20 +766,20 @@ components:
       type: object
       required: [operation, items]
       properties:
-        operation: {type: string, enum: [tags, split, trash]}
+        operation: {type: string, enum: [tags, split, trash, restore]}
         items: {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/BulkConversationItem'}}
         confirm: {type: boolean, default: false, description: Must be true for trash}
         add_tags: {type: array, maxItems: 100, items: {type: string}}
         remove_tags: {type: array, maxItems: 100, items: {type: string}}
         split: {type: string, enum: [train, validation, test]}
-      description: Tags requires add_tags or remove_tags; split requires split; trash requires confirm true. Access, share validity, expected version, and active lease are checked per item.
+      description: Tags requires add_tags or remove_tags; split requires split; trash requires confirm true; restore restores trashed rows in bulk. Access, share validity, expected version, and active lease are checked per item.
     BulkConversationResult:
       type: object
       required: [id, state, reason_code, current_version]
       properties:
         id: {type: string, format: uuid}
         state: {type: string, enum: [updated, skipped]}
-        reason_code: {type: [string, 'null'], enum: [NOT_FOUND, IN_TRASH, VERSION_CONFLICT, LEASE_BUSY, PROJECT_FORBIDDEN, null], description: Machine-readable skip reason; null when updated}
+        reason_code: {type: [string, 'null'], enum: [NOT_FOUND, IN_TRASH, NOT_IN_TRASH, VERSION_CONFLICT, LEASE_BUSY, PROJECT_FORBIDDEN, null], description: Machine-readable skip reason; null when updated}
         current_version: {type: [integer, 'null']}
     BulkConversationsOut:
       type: object

@@ -779,7 +779,7 @@ def heartbeat_presence(project_id: str, data: PresenceUpdate, share_token: str |
             raise HTTPException(404, detail={"code": "CONVERSATION_NOT_FOUND", "message": "Conversation not found"})
     if data.mode == "edit" and not user:
         raise HTTPException(401, detail={"code": "AUTH_REQUIRED", "message": "Sign in to edit"})
-    existing = db.scalar(select(ProjectPresence).where(ProjectPresence.project_id == project_id, ProjectPresence.tab_id == data.tab_id, ProjectPresence.user_id == (user.id if user else None), ProjectPresence.guest_id == (None if user else data.guest_id)))
+    existing = db.scalar(select(ProjectPresence).where(ProjectPresence.project_id == project_id, ProjectPresence.tab_id == data.tab_id, ProjectPresence.share_id == (share_context.id if share_context else None), ProjectPresence.user_id == (user.id if user else None), ProjectPresence.guest_id == (None if user else data.guest_id)))
     if not existing:
         existing = ProjectPresence(project_id=project_id, share_id=share_context.id if share_context else None, user_id=user.id if user else None, session_id=auth[1].id if user else None, tab_id=data.tab_id, guest_id=None if user else data.guest_id, display_name=user.login if user else data.display_name)
         db.add(existing)
@@ -798,11 +798,13 @@ def heartbeat_presence(project_id: str, data: PresenceUpdate, share_token: str |
 @app.get("/api/v1/projects/{project_id}/presence", response_model=list[PresenceOut], tags=["projects"])
 def list_presence(project_id: str, share_token: str | None = Header(default=None, alias="X-Share-Token"), auth=Depends(optional_session), db: Session = Depends(db_session)):
     user = auth[0] if auth else None
-    require_project_access(db, project_id, user, share_token=share_token)
+    project, _ = require_project_access(db, project_id, user, share_token=share_token)
+    share_context = resolve_share(db, project_id, share_token)
     now = datetime.now(timezone.utc)
     db.execute(delete(ProjectPresence).where(ProjectPresence.project_id == project_id, ProjectPresence.last_seen_at < now - timedelta(minutes=2)))
     db.commit()
-    rows = db.scalars(select(ProjectPresence).where(ProjectPresence.project_id == project_id).order_by(ProjectPresence.last_seen_at.desc())).all()
+    context_filter = ProjectPresence.share_id == (share_context.id if share_context else None)
+    rows = db.scalars(select(ProjectPresence).where(ProjectPresence.project_id == project_id, context_filter).order_by(ProjectPresence.last_seen_at.desc())).all()
     visible = []
     for row in rows:
         if row.user_id:
@@ -872,12 +874,18 @@ def bulk_conversations(project_id: str, request_data: BulkConversationsRequest, 
         current_version = None
         try:
             with db.begin_nested():
-                project, role = require_project_access(db, project_id, user, write=True, share_token=share_token)
+                project = db.get(Project, project_id)
+                if request_data.operation == "restore" and project and project.deleted_at:
+                    role = project_role(db, project, user)
+                    if role not in {"owner", "co_owner"}:
+                        raise HTTPException(403, detail={"code": "PROJECT_FORBIDDEN", "message": "Deleted project management requires owner or co-owner"})
+                else:
+                    project, role = require_project_access(db, project_id, user, write=True, share_token=share_token)
                 row = db.scalar(select(Conversation).where(Conversation.id == item.id, Conversation.project_id == project.id).with_for_update())
                 if row is None:
                     reason = "NOT_FOUND"
-                elif row.deleted_at:
-                    reason, current_version = "IN_TRASH", row.version
+                elif (request_data.operation == "restore" and not row.deleted_at) or (request_data.operation != "restore" and row.deleted_at):
+                    reason, current_version = ("NOT_IN_TRASH" if request_data.operation == "restore" else "IN_TRASH"), row.version
                 elif row.version != item.expected_version:
                     reason, current_version = "VERSION_CONFLICT", row.version
                 else:
@@ -892,6 +900,11 @@ def bulk_conversations(project_id: str, request_data: BulkConversationsRequest, 
                             row.deleted_at = now
                             if lease:
                                 db.delete(lease)
+                        elif request_data.operation == "restore":
+                            row.deleted_at = None
+                            row.version += 1
+                            row.updated_at = now
+                            audit_version(db, row, user)
                         else:
                             updated_data = dict(row.data or {})
                             if request_data.operation == "split":

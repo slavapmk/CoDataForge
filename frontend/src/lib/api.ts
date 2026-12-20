@@ -159,7 +159,7 @@ export type ServerConversation<TData = unknown> = ServerConversationSummary & {
   lease_token?: string | null;
 };
 export type ConversationHistoryEntry<TData = unknown> = { version: number; status: ConversationStatus; data: TData; author_user_id: string; author_label: string; created_at: string };
-export type BulkOperation = 'tags' | 'split' | 'trash';
+export type BulkOperation = 'tags' | 'split' | 'trash' | 'restore';
 export type BulkConversationResult = { id: string; state: 'updated' | 'skipped'; reason_code: string | null; current_version: number | null };
 export type BulkConversationsResponse = { results: BulkConversationResult[]; updated: number; skipped: number };
 
