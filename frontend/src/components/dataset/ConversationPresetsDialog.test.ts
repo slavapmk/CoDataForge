@@ -1,6 +1,11 @@
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
-import { buildConversationPresetSnapshot } from './ConversationPresetsDialog';
-import type { AuthoringPresets } from '@/lib/api';
+import { buildConversationPresetSnapshot, ConversationPresetsDialog } from './ConversationPresetsDialog';
+import { createExample, type ExportOptions } from '@/engine/types';
+import { buildExportBundle } from '@/engine/exporters';
+import type { AuthoringPresets, ProjectSummary } from '@/lib/api';
 
 const tool = (name: string, description: string) => ({ name, description, parameters: { type: 'object', properties: { value: { type: 'string' } } } });
 
@@ -34,5 +39,48 @@ describe('buildConversationPresetSnapshot', () => {
     expect(() => buildConversationPresetSnapshot(presets, 'p', ['base', 'extra'], {})).toThrow('tool_definition_choice_required');
     const choice = JSON.stringify(presets.tool_sets[1].tools[0]);
     expect(buildConversationPresetSnapshot(presets, 'p', ['base', 'extra'], { lookup: choice }).tools.find((item) => item.name === 'lookup')?.description).toBe('extended');
+  });
+
+  it('exports copied definitions and a saved tool call/result pair with the same id as canonical JSONL', () => {
+    const created = buildConversationPresetSnapshot(presets, 'p', ['base'], {});
+    const callId = 'synthetic-call-42';
+    const saved = createExample({
+      projectId: 'synthetic-project', type: 'sft', tools: structuredClone(created.tools),
+      messages: [
+        ...created.messages,
+        { role: 'assistant', content: '', toolCalls: [{ id: callId, name: 'lookup', arguments: '{"value":"sample"}' }] },
+        { role: 'tool', content: '{"value":"result"}', name: 'lookup', toolCallId: callId },
+        { role: 'assistant', content: 'The sample value is result.' },
+      ],
+    });
+    const options: ExportOptions = { framework: 'jsonl', datasetType: 'sft', includeReasoning: false, stripPriorThinking: false, includeSystem: true, splitFiles: false, projectName: 'Synthetic' };
+    const bundle = buildExportBundle([saved], options);
+    const file = bundle.files.find((entry) => entry.path === 'data/train.jsonl');
+    expect(file && typeof file.content).toBeTruthy();
+    const row = JSON.parse(file?.content as string) as { tools: Array<{ function: { name: string } }>; messages: Array<{ tool_calls?: Array<{ id: string; function: { name: string } }>; tool_call_id?: string }> };
+    expect(row.tools.map((definition) => definition.function.name)).toEqual(['lookup', 'clock']);
+    expect(row.messages[2].tool_calls?.[0]).toMatchObject({ id: callId, function: { name: 'lookup' } });
+    expect(row.messages[3].tool_call_id).toBe(callId);
+  });
+
+  it('associates visible labels with both new-template fields and returns focus to the name field after adding', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const host = document.createElement('div'); document.body.appendChild(host);
+    const root: Root = createRoot(host);
+    const project: ProjectSummary = { id: 'p', version: 1, name: 'Synthetic', description: '', dataset_type: 'sft', target_model_id: '', owner_id: 'owner', created_at: '', updated_at: '', my_role: 'owner', authoring_presets: { system_prompts: [], tool_sets: [] } };
+    await act(async () => root.render(createElement(ConversationPresetsDialog, { open: true, onOpenChange: () => undefined, project, canManage: true, mode: 'settings', onCreated: () => undefined, onSaved: () => undefined })));
+    const name = document.querySelector<HTMLInputElement>('#new-system-prompt-name')!;
+    const text = document.querySelector<HTMLTextAreaElement>('#new-system-prompt-content')!;
+    expect(document.querySelector(`label[for="${name.id}"]`)?.textContent).toMatch(/template name|название нового шаблона/i);
+    expect(document.querySelector(`label[for="${text.id}"]`)?.textContent).toMatch(/system prompt text|текст системного шаблона/i);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => { setter?.call(name, 'Synthetic'); name.dispatchEvent(new Event('input', { bubbles: true })); });
+    const add = [...document.querySelectorAll('button')].find((button) => /add template|добавить шаблон/i.test(button.textContent ?? ''))!;
+    expect(add.tabIndex).toBe(0);
+    await act(async () => add.click());
+    expect(document.activeElement).toBe(name);
+    await act(async () => root.unmount());
+    document.querySelector('[data-radix-portal]')?.remove();
+    host.remove();
   });
 });
