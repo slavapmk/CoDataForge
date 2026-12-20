@@ -188,6 +188,11 @@ class ServerExportFormatTests(unittest.TestCase):
             self.assertEqual(warning["sample_ids"], ["same-id", "row:5"])
             self.assertIn("label=false", warning["detail_en"])
             self.assertTrue(warning["detail_ru"])
+        _, warnings, files = self.export("trl", "kto", records[2:])
+        warning = next(item for item in warnings if item["code"] == "KTO_LABEL_MISSING_SKIPPED")
+        self.assertEqual(warning["affected_count"], 3)
+        self.assertEqual([line for line in files["data/train.jsonl"].splitlines() if line], [])
+        self.assertIn("was skipped", warning["detail_en"])
 
     def test_missing_rl_answer_is_reported_bilingually(self):
         rl = {"id": "rl-row-3", "messages": [message("user", "Question")]}

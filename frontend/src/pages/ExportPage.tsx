@@ -145,11 +145,14 @@ export function ExportPage() {
   );
   const skipped = (rows?.length ?? 0) - exported.length;
   const dataWarnings = useMemo(() => {
-    const warnings = exportDataWarnings(exported, exportedType);
+    const warnings = exportDataWarnings(exported, exportedType, framework);
     const missingKtoLabels = exportedType === 'kto' && framework !== 'jsonl'
       ? exported.filter((example) => example.label === undefined).length
       : 0;
-    if (missingKtoLabels > 0) warnings.push(translate(locale, 'exportKtoMissingLabelSkipped').replace('{count}', String(missingKtoLabels)));
+    if (missingKtoLabels > 0) {
+      warnings.splice(-1, 1, translate(locale, 'exportKtoMissingLabelSkipped').replace('{count}', String(missingKtoLabels)));
+      if (missingKtoLabels === exported.length) warnings.push(translate(locale, 'exportKtoAllSkipped'));
+    }
     return warnings;
   }, [exported, exportedType, framework, locale]);
 
@@ -381,7 +384,7 @@ export function ExportPage() {
 
         {dataWarnings.length > 0 && (
           <section className="rounded-(--radius-control) border border-warn/40 bg-warn/5 px-4 py-3 text-sm text-ink" role="status">
-            <h2 className="font-semibold">Check training data</h2>
+            <h2 className="font-semibold">{translate(locale, 'exportDataWarningTitle')}</h2>
             <ul className="mt-1 list-disc pl-5 text-ink-dim">
               {dataWarnings.map((warning) => <li key={warning}>{warning}</li>)}
             </ul>

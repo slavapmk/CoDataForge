@@ -86,7 +86,7 @@ export function unsupportedDatasetTypes(framework: FrameworkId): readonly Datase
 }
 
 /** Structural problems that would make preference/RL exports misleading. */
-export function exportDataWarnings(examples: Example[], datasetType: DatasetType): string[] {
+export function exportDataWarnings(examples: Example[], datasetType: DatasetType, framework?: FrameworkId): string[] {
   const selected = examples.filter((example) => example.type === datasetType);
   const count = (predicate: (example: Example) => boolean) => selected.filter(predicate).length;
   switch (datasetType) {
@@ -100,8 +100,12 @@ export function exportDataWarnings(examples: Example[], datasetType: DatasetType
     }
     case 'kto': {
       const noCompletion = count((example) => !example.completion?.length);
+      const noLabel = framework && framework !== 'jsonl'
+        ? count((example) => example.label === undefined)
+        : 0;
       return [
         ...(noCompletion ? [`${noCompletion} KTO example(s) have no completion.`] : []),
+        ...(noLabel ? [`${noLabel} KTO example(s) have no explicit label and will be skipped by this trainer export.`] : []),
       ];
     }
     case 'rl': {

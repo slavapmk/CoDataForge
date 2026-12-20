@@ -422,6 +422,7 @@ describe('axolotl', () => {
       expect(JSON.parse(bundle.files.find((file) => file.path === 'metadata.json')!.content as string).examples.exported).toBe(0);
     }
     expect(exportDataWarnings([missing], 'kto')).toEqual([]);
+    expect(exportDataWarnings([missing], 'kto', 'trl')).toHaveLength(1);
   });
 
   it('keeps absent KTO labels in canonical JSONL and reports trainer omissions by row', () => {
@@ -432,6 +433,7 @@ describe('axolotl', () => {
     const trainer = buildExportBundle([absent, duplicate], makeOptions({ framework: 'trl', datasetType: 'kto' }), QWEN);
     expect(rows(trainer)).toEqual([]);
     expect(JSON.parse(trainer.files.find((file) => file.path === 'metadata.json')!.content as string).examples.exported).toBe(0);
+    expect(exportDataWarnings([absent, duplicate], 'kto', 'trl')[0]).toContain('2 KTO example(s)');
   });
 
   it('wires validation split files as test_datasets for SFT', () => {

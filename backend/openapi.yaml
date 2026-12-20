@@ -639,8 +639,15 @@ components:
                 type: object
                 required: [code, detail]
                 properties:
-                  code: {type: string, enum: [ALPACA_DPO_REJECTED_DROPPED, KTO_LABEL_MISSING_SKIPPED, TOOLS_FLATTENED, TOOL_CALL_IDS_DROPPED, LOSS_MASKS_DROPPED, ROLE_BOUNDARIES_FLATTENED, MULTITURN_COLLAPSED, REASONING_INLINE_OR_DROPPED, REASONING_STYLE_DEFAULTED, REJECTED_TEXT_FLATTENED, MODEL_TEMPLATE_REVIEW, REWARD_FUNCTION_REQUIRED, UNSLOTH_SPLITS_IGNORED]}
+                  code: {type: string, enum: [ALPACA_DPO_REJECTED_DROPPED, KTO_LABEL_MISSING_SKIPPED, RL_ANSWER_MISSING, TOOLS_FLATTENED, TOOL_CALL_IDS_DROPPED, LOSS_MASKS_DROPPED, ROLE_BOUNDARIES_FLATTENED, MULTITURN_COLLAPSED, REASONING_INLINE_OR_DROPPED, REASONING_STYLE_DEFAULTED, REJECTED_TEXT_FLATTENED, MODEL_TEMPLATE_REVIEW, REWARD_FUNCTION_REQUIRED, UNSLOTH_SPLITS_IGNORED]}
                   detail: {type: string}
+                  detail_en: {type: string, description: English warning text}
+                  detail_ru: {type: string, description: Russian warning text}
+                  affected_count: {type: integer, minimum: 0, description: Number of affected source rows when row-level impact is known}
+                  sample_ids:
+                    type: array
+                    maxItems: 5
+                    items: {type: string}
         error_code:
           type: [string, 'null']
           description: For import jobs, ACCESS_REVOKED indicates lost access and JOB_FAILED indicates another job failure; unrecognized legacy values are returned as JOB_FAILED. Export job values retain their existing behavior.
