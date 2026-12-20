@@ -118,7 +118,8 @@ class UploadCleanupTests(unittest.TestCase):
             finished_path = Path(directory) / "finished.jsonl"
             staged_path = Path(directory) / "staged.jsonl"
             interrupted_path = Path(directory) / "interrupted.jsonl"
-            for path in (active_path, finished_path, staged_path, interrupted_path):
+            resumed_active_path = Path(directory) / "resumed-active.jsonl"
+            for path in (active_path, finished_path, staged_path, interrupted_path, resumed_active_path):
                 path.write_text("synthetic", encoding="utf-8")
             with Session(engine) as db:
                 db.add_all([
@@ -126,7 +127,9 @@ class UploadCleanupTests(unittest.TestCase):
                     JobUpload(id="finished-upload", project_id="p", user_id="u", session_id="s", path=str(finished_path), filename="finished.jsonl", size_bytes=8, state="accepted", created_at=old),
                     JobUpload(id="staged-upload", project_id="p", user_id="u", session_id="s", path=str(staged_path), filename="staged.jsonl", size_bytes=8, state="staged", created_at=old),
                     JobUpload(id="interrupted-upload", project_id="p", user_id="u", session_id="s", path=str(interrupted_path), filename="interrupted.jsonl", size_bytes=8, state="deleting", created_at=old),
+                    JobUpload(id="resumed-active-upload", project_id="p", user_id="u", session_id="s", path=str(resumed_active_path), filename="resumed-active.jsonl", size_bytes=8, state="deleting", created_at=old),
                     BackgroundJob(id="active-job", project_id="p", user_id="u", session_id="s", kind="import", state="running", idempotency_key="active", options={"upload_id": "active-upload"}),
+                    BackgroundJob(id="resumed-active-job", project_id="p", user_id="u", session_id="s", kind="import", state="queued", idempotency_key="resumed-active", options={"upload_id": "resumed-active-upload"}),
                     BackgroundJob(id="finished-job", project_id="p", user_id="u", session_id="s", kind="import", state="succeeded", idempotency_key="finished", options={"upload_id": "finished-upload"}),
                 ])
                 db.commit()
@@ -138,9 +141,32 @@ class UploadCleanupTests(unittest.TestCase):
             self.assertFalse(finished_path.exists())
             self.assertFalse(staged_path.exists())
             self.assertFalse(interrupted_path.exists())
+            self.assertTrue(resumed_active_path.exists())
             with Session(engine) as db:
                 self.assertIsNotNone(db.get(JobUpload, "active-upload"))
                 self.assertIsNone(db.get(JobUpload, "finished-upload"))
                 self.assertIsNone(db.get(JobUpload, "staged-upload"))
                 self.assertIsNone(db.get(JobUpload, "interrupted-upload"))
+                self.assertIsNotNone(db.get(JobUpload, "resumed-active-upload"))
+            engine.dispose()
+
+    def test_cleanup_commit_failure_leaves_file_and_staged_row_intact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            engine = create_engine(f"sqlite:///{Path(directory) / 'cleanup-rollback.db'}")
+            Base.metadata.create_all(engine)
+            path = Path(directory) / "rollback.jsonl"
+            path.write_text("synthetic", encoding="utf-8")
+            old = datetime.now(timezone.utc) - timedelta(days=2)
+            with Session(engine) as db:
+                db.add(JobUpload(id="rollback-upload", project_id="p", user_id="u", session_id="s", path=str(path), filename="rollback.jsonl", size_bytes=8, state="staged", created_at=old))
+                db.commit()
+
+            with patch.object(worker, "SessionLocal", lambda: Session(engine)), \
+                    patch.object(Session, "commit", side_effect=OSError("synthetic commit failure")):
+                with self.assertRaisesRegex(OSError, "synthetic commit failure"):
+                    worker.cleanup_expired()
+
+            self.assertTrue(path.exists())
+            with Session(engine) as db:
+                self.assertEqual(db.get(JobUpload, "rollback-upload").state, "staged")
             engine.dispose()

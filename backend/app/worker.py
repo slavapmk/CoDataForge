@@ -271,6 +271,13 @@ def cleanup_expired() -> None:
         for row in rows:
             Path(row.artifact_path).unlink(missing_ok=True)
             row.artifact_path = None
+        # Lock candidate uploads first. On PostgreSQL READ COMMITTED, the
+        # following statement then sees any import that committed before its
+        # upload lock was acquired; a new enqueue blocks on that same upload.
+        uploads = db.scalars(select(JobUpload).where(
+            (JobUpload.state == "deleting") |
+            ((JobUpload.created_at < now - timedelta(days=1)) & JobUpload.state.in_(("staged", "accepted")))
+        ).with_for_update(skip_locked=True)).all()
         active_imports = db.scalars(select(BackgroundJob).where(
             BackgroundJob.kind == "import",
             BackgroundJob.state.in_(("queued", "running")),
@@ -280,12 +287,10 @@ def cleanup_expired() -> None:
             for job in active_imports
             if (job.options or {}).get("upload_id")
         }
-        uploads = db.scalars(select(JobUpload).where(
-            (JobUpload.state == "deleting") |
-            ((JobUpload.created_at < now - timedelta(days=1)) & JobUpload.state.in_(("staged", "accepted")))
-        ).with_for_update(skip_locked=True)).all()
         for upload in uploads:
-            if upload.state == "accepted" and upload.id in active_upload_ids:
+            # Also protect resumed "deleting" claims if a job was already
+            # active when an earlier cleanup attempt lost its transaction.
+            if upload.id in active_upload_ids:
                 continue
             # Commit ownership before touching the file. Enqueue locks and
             # revalidates this row, so it cannot accept a path being removed.
