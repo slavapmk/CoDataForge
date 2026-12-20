@@ -169,14 +169,20 @@ class ServerExportFormatTests(unittest.TestCase):
         self.assertIn("ALPACA_DPO_REJECTED_DROPPED", {item["code"] for item in warnings})
         self.assertIn("rejected continuation is omitted", next(item["detail"] for item in warnings if item["code"] == "ALPACA_DPO_REJECTED_DROPPED"))
 
-    @unittest.expectedFailure
     def test_alpaca_dpo_uses_chosen_after_assistant_turn_in_prompt(self):
-        # Minimal repro: Alpaca DPO currently chooses the first assistant in
-        # messages, even though DPO's output must be derived from chosen.
         source = {"type": "dpo", "messages": [message("user", "Question"), message("assistant", "Earlier context")], "chosen": [message("assistant", "Preferred")], "rejected": [message("assistant", "Rejected")]}
-        _, _, files = self.export("alpaca", "dpo", [source])
+        _, warnings, files = self.export("alpaca", "dpo", [source])
         row = json.loads(files["data/train.jsonl"].splitlines()[0])
         self.assertEqual(row["output"], "Preferred")
+        self.assertNotIn("Rejected", json.dumps(row))
+        self.assertIn("ALPACA_DPO_REJECTED_DROPPED", {item["code"] for item in warnings})
+        self.assertIn("ALPACA_DPO_REJECTED_DROPPED", {item["code"] for item in json.loads(files["losses.json"])["warnings"]})
+
+    def test_alpaca_sft_keeps_first_assistant(self):
+        source = {"messages": [message("user", "Question"), message("assistant", "First"), message("assistant", "Second")]}
+        _, _, files = self.export("alpaca", "sft", [source])
+        row = json.loads(files["data/train.jsonl"].splitlines()[0])
+        self.assertEqual(row["output"], "First")
 
     def test_sharegpt_sft_retains_role_order_and_warns_for_lost_fields(self):
         _, warnings, files = self.export("sharegpt", "sft", [examples()["sft"]])

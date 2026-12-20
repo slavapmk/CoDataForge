@@ -216,13 +216,15 @@ def _row(ex: dict[str, Any], fmt: str, typ: str, options: dict[str, Any]) -> tup
         return row, losses
     instruction = next((m["content"] for m in legacy_messages if m["role"] == "user"), "")
     completion_source = chosen if typ == "dpo" else completion if typ == "kto" else []
-    assistant = next((m for m in legacy_messages if m["role"] == "assistant"), None)
-    if assistant is None:
+    assistant_source = completion_source if typ == "dpo" else legacy_messages
+    assistant = next((m for m in assistant_source if m.get("role") == "assistant"), None)
+    if assistant is None and typ != "dpo":
         assistant = next((m for m in completion_source if m.get("role") == "assistant"), None)
     output = _text([assistant], reasoning, include_system, strip_prior, False, think_delimiters) if assistant else ""
     system = next((m["content"] for m in legacy_messages if m["role"] in {"system", "developer"}), "")
     if len([m for m in legacy_messages if m["role"] == "user"]) > 1 or len([m for m in legacy_messages + completion_source if m["role"] == "assistant"]) > 1:
-        losses.append(("MULTITURN_COLLAPSED", "Alpaca output keeps the first user turn and first assistant turn only."))
+        detail = "Alpaca keeps the first user turn and first chosen assistant turn; other turns are omitted." if typ == "dpo" else "Alpaca output keeps the first user turn and first assistant turn only."
+        losses.append(("MULTITURN_COLLAPSED", detail))
     if ex.get("tools"): losses.append(("TOOLS_FLATTENED", "Tool schemas are not represented by Alpaca output."))
     if _has_tool_links(prompt, completion_source): losses.append(("TOOL_CALL_IDS_DROPPED", "Structured tool-call/result links are not represented by Alpaca output."))
     if any(m.get("weight") is not None for m in prompt): losses.append(("LOSS_MASKS_DROPPED", "Training masks are not represented by Alpaca output."))
