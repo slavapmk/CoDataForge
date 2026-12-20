@@ -325,6 +325,12 @@ class ConversationPage(BaseModel):
     next_cursor: str | None
 
 
+class ProjectAnalytics(BaseModel):
+    total: int
+    by_status: dict[str, int]
+    by_type: dict[str, int]
+
+
 class HistoryEntry(BaseModel):
     version: int
     status: str

@@ -20,7 +20,7 @@ from app.config import settings
 from app.db import engine, SessionLocal
 from app.exporters import validate as validate_export_format
 from app.models import BackgroundJob, JobSnapshotItem, JobUpload, JobReportError, Conversation, ConversationLease, ConversationVersion, Project, ProjectMember, ProjectShare, ProjectPresence, ServerSetting, User, UserSession
-from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, SessionOut, ShareCreate, ShareOut, UserOut
+from app.schemas import BootstrapCredentials, ConversationCreate, ConversationOut, ConversationPage, ConversationSummary, ConversationWrite, HistoryEntry, LeaseOut, LeaseRequest, LeaseRelease, RestoreRequest, BulkConversationsRequest, BulkConversationsOut, JobCreate, JobOut, JobReportPage, UploadOut, Credentials, MemberInput, MemberOut, OwnerTransfer, PasswordChange, LoginChange, SessionInfo, AdminUserOut, BlockRequest, RegistrationSetting, PreferencesUpdate, PresenceOut, PresenceUpdate, ProjectCreate, ProjectOut, ProjectPage, ProjectPatch, ProjectAnalytics, SessionOut, ShareCreate, ShareOut, UserOut
 
 password_hash = PasswordHash.recommended()
 app = FastAPI(title="CoDataForge API", version="1.0.0", openapi_url="/api/v1/openapi.json", docs_url="/api/v1/docs")
@@ -932,6 +932,26 @@ def list_conversations(project_id: str, cursor: str | None = None, limit: int = 
         return ConversationSummary(id=row.id, project_id=row.project_id, status=row.status, version=row.version, type=row.data.get("type", "sft"), preview=preview, created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat())
     items = [item for row in rows[:limit] if (item := summary(row)) is not None]
     return ConversationPage(items=items, next_cursor=rows[limit-1].id if len(rows) > limit and rows else None)
+
+
+@app.get("/api/v1/projects/{project_id}/analytics", response_model=ProjectAnalytics, tags=["projects"])
+def project_analytics(project_id: str, share_token: str | None = Header(default=None, alias="X-Share-Token"), auth=Depends(optional_session), db: Session = Depends(db_session)):
+    user = auth[0] if auth else None
+    project, _ = require_project_access(db, project_id, user, share_token=share_token)
+    active = (Conversation.project_id == project.id, Conversation.deleted_at.is_(None))
+    total = db.scalar(select(func.count()).select_from(Conversation).where(*active)) or 0
+    statuses = db.execute(
+        select(Conversation.status, func.count()).where(*active).group_by(Conversation.status)
+    ).all()
+    type_expr = func.coalesce(Conversation.data["type"].as_string(), "sft")
+    types = db.execute(
+        select(type_expr, func.count()).where(*active).group_by(type_expr)
+    ).all()
+    return ProjectAnalytics(
+        total=total,
+        by_status={status: count for status, count in statuses},
+        by_type={kind: count for kind, count in types},
+    )
 
 
 @app.post("/api/v1/projects/{project_id}/conversations", response_model=ConversationOut, status_code=201, tags=["conversations"])

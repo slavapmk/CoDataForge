@@ -293,6 +293,29 @@ paths:
         - {in: path, name: share_id, required: true, schema: {type: string, format: uuid}}
         - {$ref: '#/components/parameters/CsrfHeader'}
       responses: {'204': {description: Share revoked}}
+  /projects/{project_id}/analytics:
+    get:
+      tags: [projects]
+      summary: Read exact aggregate metrics for active project records
+      description: Counts non-trashed conversations in the project only. Groups by stored status and conversation data.type (missing type is counted as sft). Does not return conversation bodies or include trashed records.
+      security: [{SessionCookie: []}, {}]
+      parameters:
+        - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/ShareHeader'}
+      responses:
+        '200':
+          description: Exact active project record counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, by_status, by_type]
+                properties:
+                  total: {type: integer, minimum: 0}
+                  by_status: {type: object, additionalProperties: {type: integer, minimum: 0}}
+                  by_type: {type: object, additionalProperties: {type: integer, minimum: 0}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Project not found}
   /projects/{project_id}/presence:
     get:
       tags: [projects]
