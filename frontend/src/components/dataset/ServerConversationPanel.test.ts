@@ -226,6 +226,50 @@ describe('ServerConversationPanel snapshot races', () => {
     expect(localStorage.getItem('codataforge.draft:u:p:c1')).toContain('unsaved local edit');
   });
 
+  it('retries a busy edit lock through the normal acquire and snapshot flow, keeping failures retryable', async () => {
+    const busy = Object.assign(new Error('busy'), { status: 423 });
+    localStorage.setItem('codataforge.draft:u:p:c1', JSON.stringify({ data: snapshot(1, 'local edit').data, status: 'draft', version: 1 }));
+    const acquire = vi.spyOn(conversationsApi, 'acquireLease').mockRejectedValueOnce(busy).mockRejectedValueOnce(busy).mockResolvedValueOnce(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    await mount();
+    expect(host.textContent).toContain('The edit lock is still held elsewhere.');
+    const retry = () => Array.from(host.querySelectorAll('button')).find(button => button.textContent?.includes('Try edit lock again'))!;
+    expect(retry().disabled).toBe(false);
+    await act(async () => retry().click());
+    expect(retry()).toBeDefined();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('busy');
+    await act(async () => retry().click());
+    expect(acquire).toHaveBeenCalledTimes(3);
+    expect(message().disabled).toBe(false);
+    expect(host.textContent).toContain('A saved local draft is available');
+    const restore = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.includes('Restore draft'))!;
+    expect(restore.disabled).toBe(false);
+  });
+
+  it('removes a newly created draft when edits return to the exact baseline before debounce', async () => {
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockResolvedValue(snapshot(2, 'temporary edit') as never);
+    await mount();
+    await edit('temporary edit');
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toContain('temporary edit');
+    await edit('old');
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('does not remove a draft that already existed when the panel opened', async () => {
+    const existing = JSON.stringify({ data: snapshot(1, 'earlier local draft').data, status: 'draft', version: 1 });
+    localStorage.setItem('codataforge.draft:u:p:c1', existing);
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    await mount();
+    await edit('temporary edit');
+    await edit('old');
+    expect(localStorage.getItem('codataforge.draft:u:p:c1')).toBe(existing);
+  });
+
   it('keeps editing available and does not release or navigate when the close flush is rejected', async () => {
     vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
     vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);

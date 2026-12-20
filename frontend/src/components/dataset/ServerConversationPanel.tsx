@@ -43,6 +43,8 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   const persistRef = useRef<(snapshot: { data: CanonicalData; status: ConversationStatus }) => Promise<void>>(async () => undefined);
   const alive = useRef(true);
   const lastSaveSucceeded = useRef(true);
+  const ownsRecoveryDraft = useRef(false);
+  const preexistingRecoveryDraft = useRef<string | null>(null);
   const idlePromptRef = useRef(false);
   const closingRef = useRef(false);
   const handledLeaveSequence = useRef(0);
@@ -75,6 +77,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     if (!userId) return;
     const draft = { data: structuredClone(snapshot.data), status: snapshot.status, version: snapshot.version };
     localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, JSON.stringify(draft));
+    ownsRecoveryDraft.current = true;
     if (updateState) setRecoveryDraft(draft);
   }
 
@@ -110,6 +113,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     if (!canEdit || !userId) { setLeaseState('lost'); return () => { alive.current = false; }; }
     try {
       const saved = localStorage.getItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
+      preexistingRecoveryDraft.current = saved;
       if (saved) setRecoveryDraft(JSON.parse(saved));
     } catch { setRecoveryDraft(null); }
     let snapshotReady = false;
@@ -339,15 +343,57 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   }, [data, status, leaseState, persist]);
 
   useLayoutEffect(() => {
-    if (leaseState !== 'held' || closingRef.current || !canEdit || !userId) return;
+    if (closingRef.current || !canEdit || !userId) return;
     const current = latest.current;
     const changed = fingerprint({ data: current.data, status: current.status }) !== fingerprint(baseline.current);
-    if (!changed) return;
+    if (!changed) {
+      if (ownsRecoveryDraft.current) {
+        if (preexistingRecoveryDraft.current !== null) {
+          localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, preexistingRecoveryDraft.current);
+          try { setRecoveryDraft(JSON.parse(preexistingRecoveryDraft.current)); } catch { setRecoveryDraft(null); }
+        } else {
+          localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
+          setRecoveryDraft(null);
+        }
+        ownsRecoveryDraft.current = false;
+      }
+      return;
+    }
+    if (leaseState !== 'held') return;
     // Keep recovery independent of the server autosave debounce and page teardown.
     // Read the current ref and baseline so a late effect cannot overwrite a newer edit
     // or resurrect a draft after the matching server save has completed.
     try { preserveDraft(current, false); } catch { /* Autosave and explicit close still report server state. */ }
   }, [data, status, version, leaseState, userId, canEdit, projectId, conversation.id]);
+
+  async function retryEditLock() {
+    if (leaseState !== 'busy' || !canEdit || !userId || closingRef.current) return;
+    setLeaseState('acquiring');
+    setError(null);
+    try {
+      const { lease, snapshot } = await acquireConfirmedSnapshot(
+        async () => {
+          const acquired = await conversationsApi.acquireLease(projectId, conversation.id);
+          ownedToken.current = acquired.lease_token;
+          return acquired;
+        },
+        () => conversationsApi.get(projectId, conversation.id) as Promise<ServerConversation<CanonicalData>>,
+        (token) => releaseOwned(token),
+      );
+      if (!alive.current || closingRef.current) { await releaseOwned(lease.lease_token); return; }
+      const freshData = structuredClone(snapshot.data);
+      latest.current = { data: freshData, status: snapshot.status, version: snapshot.version, token: lease.lease_token };
+      baseline.current = { data: structuredClone(freshData), status: snapshot.status };
+      checkpointFingerprint.current = fingerprint({ data: freshData, status: snapshot.status });
+      setData(freshData); setStatus(snapshot.status); setVersion(snapshot.version); setLeaseToken(lease.lease_token); setLeaseState('held');
+      onSaved(snapshot);
+      window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } }));
+    } catch (reason) {
+      if (!alive.current || closingRef.current) return;
+      setError({ reason, fallbackKey: 'requestError' });
+      setLeaseState(reason instanceof Error && 'status' in reason && reason.status === 423 ? 'busy' : 'lost');
+    }
+  }
 
   function changeMessage(index: number, patch: Partial<Message>) {
     setData((current) => ({ ...current, messages: current.messages.map((message, i) => i === index ? { ...message, ...patch } : message) }));
@@ -464,7 +510,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     <p className="mb-3 text-xs text-ink-dim" role="status">{saveState === 'saved' ? t('saved') : saveState === 'pending' ? t('unsaved') : saveState === 'saving' ? t('saving') : (locale === 'ru' ? 'Ошибка сохранения' : 'Save failed')}</p>
     {snapshotConflict && <div role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{locale === 'ru' ? 'Версия разговора изменилась. Редактирование остановлено; скопируйте доступный черновик, закройте панель и откройте её снова для загрузки актуальной версии.' : 'The conversation version changed. Editing has stopped; copy any available draft, close the panel and reopen it to load the current version.'}</div>}
     {error !== null && <div role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{apiErrorText(error.reason, locale, error.fallbackKey)}{saveState === 'error' && <p className="mt-1">{t('saveFailedCopyDraft')}</p>}</div>}
-    {recoveryDraft && <div className="mb-3 rounded border border-hairline bg-surface-2 p-2 text-sm"><p>{locale === 'ru' ? 'Найден локальный черновик. Он не применяется автоматически.' : 'A saved local draft is available. It is not applied automatically.'}</p><div className="mt-2 flex gap-2"><Button size="xs" onClick={restoreDraft} disabled={recoveryDraft.version !== version || leaseState !== 'held'}>{t('restoreDraft')}</Button><Button size="xs" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(recoveryDraft.data, null, 2))}>{t('copyDraft')}</Button></div></div>}
+    {recoveryDraft && <div className="mb-3 rounded border border-hairline bg-surface-2 p-2 text-sm"><p>{locale === 'ru' ? 'Найден локальный черновик. Он не применяется автоматически.' : 'A saved local draft is available. It is not applied automatically.'}</p>{leaseState === 'busy' && <p className="mt-1 text-xs text-ink-dim">{t('leaseRetryHelp')}</p>}<div className="mt-2 flex flex-wrap gap-2"><Button size="xs" onClick={restoreDraft} disabled={recoveryDraft.version !== version || leaseState !== 'held'}>{t('restoreDraft')}</Button><Button size="xs" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(recoveryDraft.data, null, 2))}>{t('copyDraft')}</Button>{leaseState === 'busy' && <Button size="xs" variant="outline" onClick={() => void retryEditLock()}>{t('retryEditLock')}</Button>}</div></div>}
     <div className="space-y-3">
       <section className="rounded border border-hairline bg-surface-2 p-3"><label htmlFor="system-prompt" className="mb-1 block text-xs font-semibold uppercase text-ink-dim">{t('systemPrompt')}</label><Textarea id="system-prompt" value={systemIndex >= 0 ? data.messages[systemIndex].content : ''} disabled={!editable} onChange={(event) => updateSystemPrompt(event.target.value)} placeholder={t('optionalSystemPrompt')} /></section>
       {data.messages.map((message, index) => <section key={index} className="rounded border border-hairline bg-surface-2 p-3"><div className="mb-2 flex items-center gap-2"><label className="text-xs font-semibold uppercase text-ink-dim" htmlFor={`role-${index}`}>{t('role')}</label><select id={`role-${index}`} className="h-7 rounded border border-hairline bg-surface px-2 text-xs" value={message.role} disabled={!editable} onChange={(event) => changeMessage(index, { role: event.target.value as Message['role'] })}>{['system','developer','user','assistant','tool'].map((role) => <option key={role}>{role}</option>)}</select><Button size="xs" variant="ghost" disabled={!editable} onClick={() => setData((current) => ({ ...current, messages: current.messages.filter((_, i) => i !== index) }))}>{t('removeMessage')}</Button></div><Textarea value={message.content} onChange={(event) => changeMessage(index, { content: event.target.value })} disabled={!editable} aria-label={locale === 'ru' ? `Текст сообщения: ${message.role}` : `${message.role} message content`} className="min-h-24" />
