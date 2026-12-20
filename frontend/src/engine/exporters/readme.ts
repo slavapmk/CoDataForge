@@ -201,8 +201,10 @@ function frameworkSection(
           ['pip install "trl==1.5.1" peft datasets accelerate', 'python train.py'].join('\n'),
         ),
         '',
-        `The generated \`train.py\` runs ${trlTrainerName(options.datasetType)} with a peft LoRA`,
-        'adapter over the exported JSONL.',
+        `The generated \`train.py\` configures ${trlTrainerName(options.datasetType)} with a peft LoRA`,
+        'adapter and loads the exported JSONL. This bundle was serialization-tested; it does not',
+        'verify model loading or trainer execution. Review the selected model and dataset columns',
+        'against the installed TRL release before starting a run.',
       ].join('\n');
     case 'llama-factory':
       return [
@@ -231,7 +233,8 @@ function frameworkSection(
         codeBlock('bash', ['pip install "unsloth==2026.6.*"', 'python train.py'].join('\n')),
         '',
         'The generated `train.py` loads the base model 4-bit via `FastLanguageModel`,',
-        'attaches LoRA adapters, and runs the TRL trainer matching this dataset type.',
+        'attaches LoRA adapters, and configures the matching TRL trainer. This bundle was',
+        'serialization-tested; model loading and trainer execution were not verified.',
       ].join('\n');
     case 'openai-ft':
       return [

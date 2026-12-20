@@ -116,7 +116,7 @@ trainer = GRPOTrainer(
     reward_funcs=[reward_exact_answer],
     train_dataset=dataset,
     args=GRPOConfig(
-${argLines(['max_completion_length=MAX_SEQ_LENGTH'])}
+${argLines(['max_completion_length=MAX_SEQ_LENGTH', 'remove_unused_columns=False'])}
     ),
 )`,
       };

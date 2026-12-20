@@ -85,6 +85,36 @@ export function unsupportedDatasetTypes(framework: FrameworkId): readonly Datase
   return UNSUPPORTED_COMBOS[framework] ?? [];
 }
 
+/** Structural problems that would make preference/RL exports misleading. */
+export function exportDataWarnings(examples: Example[], datasetType: DatasetType): string[] {
+  const selected = examples.filter((example) => example.type === datasetType);
+  const count = (predicate: (example: Example) => boolean) => selected.filter(predicate).length;
+  switch (datasetType) {
+    case 'preference': {
+      const noChosen = count((example) => !example.chosen?.length);
+      const noRejected = count((example) => !example.rejected?.length);
+      return [
+        ...(noChosen ? [`${noChosen} DPO example(s) have no chosen response.`] : []),
+        ...(noRejected ? [`${noRejected} DPO example(s) have no rejected response.`] : []),
+      ];
+    }
+    case 'kto': {
+      const noCompletion = count((example) => !example.completion?.length);
+      const noLabel = count((example) => example.label === undefined);
+      return [
+        ...(noCompletion ? [`${noCompletion} KTO example(s) have no completion.`] : []),
+        ...(noLabel ? [`${noLabel} KTO example(s) have no label; no label will be invented.`] : []),
+      ];
+    }
+    case 'rl': {
+      const noAnswer = count((example) => !example.answer?.trim());
+      return noAnswer ? [`${noAnswer} RL example(s) have no answer; the exact-answer reward cannot score them.`] : [];
+    }
+    case 'sft':
+      return [];
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Bundle assembly
 // ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ import { Download, PackageOpen, Upload } from 'lucide-react';
 
 import type { DatasetType, Example, ExportOptions, FrameworkId, Message } from '@/engine/types';
 import { DATASET_TYPES } from '@/engine/types';
-import { buildExportBundle, bundleToZip, isExportSupported } from '@/engine/exporters';
+import { buildExportBundle, bundleToZip, exportDataWarnings, isExportSupported } from '@/engine/exporters';
 import { getModel } from '@/engine/registry';
 import { countExamplesAsync } from '@/lib/tokensLazy';
 import { useFilteredExamples, useProject, type ExampleFilters } from '@/lib/hooks';
@@ -144,6 +144,7 @@ export function ExportPage() {
     [rows, exportedType],
   );
   const skipped = (rows?.length ?? 0) - exported.length;
+  const dataWarnings = useMemo(() => exportDataWarnings(exported, exportedType), [exported, exportedType]);
 
   const reasoningCount = useMemo(
     () => exported.reduce((n, e) => n + (hasReasoningTrace(e) ? 1 : 0), 0),
@@ -370,6 +371,15 @@ export function ExportPage() {
           options={options}
           model={model}
         />
+
+        {dataWarnings.length > 0 && (
+          <section className="rounded-(--radius-control) border border-warn/40 bg-warn/5 px-4 py-3 text-sm text-ink" role="status">
+            <h2 className="font-semibold">Check training data</h2>
+            <ul className="mt-1 list-disc pl-5 text-ink-dim">
+              {dataWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
+          </section>
+        )}
 
         <section
           className="panel animate-rise flex flex-wrap items-center justify-between gap-3 px-4 py-3"

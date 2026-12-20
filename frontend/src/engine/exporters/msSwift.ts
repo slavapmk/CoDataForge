@@ -58,7 +58,7 @@ export function buildMsSwiftRows(
         ...renderMessages(ex.messages, ctx, { context: 'prompt', style: SWIFT_THINK }),
         ...renderMessages(ex.completion ?? [], ctx, { style: SWIFT_THINK }),
       ];
-      row['label'] = ex.label ?? true;
+      if (ex.label !== undefined) row['label'] = ex.label;
     } else {
       row['messages'] = renderMessages(ex.messages, ctx, { context: 'prompt', style: SWIFT_THINK });
       row['solution'] = ex.answer ?? '';

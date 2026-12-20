@@ -15,6 +15,7 @@ import { getModel } from '@/engine/registry';
 import {
   buildExportBundle,
   bundleToZip,
+  exportDataWarnings,
   isExportSupported,
   unsupportedDatasetTypes,
   UnsupportedExportError,
@@ -408,6 +409,18 @@ describe('axolotl', () => {
     expect(rl['answer']).toBe('4');
   });
 
+  it('preserves false KTO labels and keeps missing labels absent', () => {
+    const missing = createExample({
+      projectId: PROJECT,
+      type: 'kto',
+      messages: [{ role: 'user', content: 'Q' }],
+      completion: [{ role: 'assistant', content: 'A' }],
+    });
+    const row = rows(buildExportBundle([missing], makeOptions({ framework: 'trl', datasetType: 'kto' }), QWEN))[0]!;
+    expect(row['label']).toBeUndefined();
+    expect(exportDataWarnings([missing], 'kto')).toContain('1 KTO example(s) have no label; no label will be invented.');
+  });
+
   it('wires validation split files as test_datasets for SFT', () => {
     const examples = [
       ...sftExamples(),
@@ -461,6 +474,8 @@ describe('trl', () => {
     const rl = fileContent(bundleFor('trl', 'rl'), 'train.py');
     expect(rl).toContain('GRPOTrainer');
     expect(rl).toContain('reward_exact_answer');
+    expect(rl).toContain('remove_unused_columns=False');
+    expect(fileContent(bundleFor('unsloth', 'rl'), 'train.py')).toContain('remove_unused_columns=False');
   });
 });
 

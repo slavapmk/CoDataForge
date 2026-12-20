@@ -46,7 +46,9 @@ export function buildTrlRows(examples: Example[], ctx: RenderContext): Record<st
       return examples.map((ex) => ({
         prompt: renderMessages(ex.messages, ctx, { context: 'prompt' }),
         completion: renderMessages(ex.completion ?? [], ctx),
-        label: ex.label ?? true,
+        // Keep missing labels missing. Defaulting to true silently trains
+        // malformed rows as desirable examples.
+        ...(ex.label === undefined ? {} : { label: ex.label }),
       }));
     case 'rl':
       return examples.map((ex) => ({
@@ -112,7 +114,9 @@ function trainerParts(type: DatasetType): {
         trainerImport: 'from trl import GRPOConfig, GRPOTrainer',
         configClass: 'GRPOConfig',
         trainerClass: 'GRPOTrainer',
-        extraConfigArgs: ['max_completion_length=MAX_LENGTH'],
+        // TRL 1.5's GRPO signature-column filter otherwise removes `answer`
+        // before the custom reward function receives it.
+        extraConfigArgs: ['max_completion_length=MAX_LENGTH', 'remove_unused_columns=False'],
         extraTrainerArgs: ['reward_funcs=[reward_exact_answer]'],
         preamble: `
 
