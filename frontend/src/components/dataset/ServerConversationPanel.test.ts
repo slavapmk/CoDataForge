@@ -40,6 +40,65 @@ async function edit(value: string) {
 }
 
 describe('ServerConversationPanel snapshot races', () => {
+  it('keeps incomplete tool call JSON visible, reports it, and blocks save and close until repaired', async () => {
+    const acquire = vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue({ ...snapshot(1, 'old'), data: { type: 'sft', messages: [{ role: 'assistant', content: '', toolCalls: [{ id: 'call-1', type: 'function', function: { name: 'keep_me', arguments: '{}' } }] }] } } as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockResolvedValue(snapshot(2, 'saved') as never);
+    const navigate = vi.fn();
+    await act(async () => root.render(createElement(ServerConversationPanel, { projectId: 'p', userId: 'u', canEdit: true, conversation: snapshot(1, 'old') as never, onNavigate: navigate, onSaved: vi.fn() })));
+    const toolCalls = () => Array.from(host.querySelectorAll('textarea')).at(-1)! as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(toolCalls(), '[{"id":');
+      toolCalls().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(toolCalls().value).toBe('[{"id":');
+    expect(host.textContent).toContain('Fix the tool call JSON before saving.');
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save).not.toHaveBeenCalled();
+    const close = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Close')!;
+    await act(async () => close.click());
+    expect(navigate).not.toHaveBeenCalled();
+    expect(acquire).toHaveBeenCalledOnce();
+  });
+
+  it('does not restore history over a newer edit typed before autosave', async () => {
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    vi.spyOn(conversationsApi, 'history').mockResolvedValue([{ version: 1, status: 'draft', author_label: 'Me', created_at: new Date().toISOString(), data: snapshot(1, 'old').data }] as never);
+    const restore = vi.spyOn(conversationsApi, 'restore').mockResolvedValue(snapshot(3, 'restored') as never);
+    await mount();
+    const loadHistory = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Load history'))!;
+    await act(async () => loadHistory.click());
+    await edit('fresh unsaved edit');
+    const restoreButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Restore version'))!;
+    expect(restoreButton.disabled).toBe(true);
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it('focuses an available control when the idle choice dialog opens', async () => {
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }) });
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    await mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15 * 60 * 1000); });
+    const dialogButton = host.querySelector('[aria-labelledby="idle-title"] button');
+    expect(dialogButton).not.toBeNull();
+    expect(document.activeElement).toBe(dialogButton);
+    const dialogButtons = host.querySelectorAll('[aria-labelledby="idle-title"] button');
+    dialogButtons.forEach((button) => { button.getClientRects = () => ([{}] as unknown as DOMRectList); });
+    await act(async () => dialogButton!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })));
+    expect(document.activeElement).toBe(dialogButtons[dialogButtons.length - 1]);
+  });
+
+  it('does not create a timed checkpoint when the conversation has not changed', async () => {
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockResolvedValue(snapshot(2, 'old') as never);
+    await mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('keeps input disabled until the body fetched after lease acquisition is confirmed', async () => {
     const acquire = deferred<ReturnType<typeof lease>>();
     const read = deferred<ReturnType<typeof snapshot>>();
