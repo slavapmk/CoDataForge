@@ -100,10 +100,8 @@ export function exportDataWarnings(examples: Example[], datasetType: DatasetType
     }
     case 'kto': {
       const noCompletion = count((example) => !example.completion?.length);
-      const noLabel = count((example) => example.label === undefined);
       return [
         ...(noCompletion ? [`${noCompletion} KTO example(s) have no completion.`] : []),
-        ...(noLabel ? [`${noLabel} KTO example(s) have no label; no label will be invented.`] : []),
       ];
     }
     case 'rl': {
@@ -237,7 +235,10 @@ export function buildExportBundle(
     throw new UnsupportedExportError(options.framework, options.datasetType);
   }
   const ctx: RenderContext = { options, model };
-  const exported = examples.filter((ex) => ex.type === options.datasetType);
+  const selected = examples.filter((ex) => ex.type === options.datasetType);
+  const exported = options.datasetType === 'kto' && options.framework !== 'jsonl'
+    ? selected.filter((ex) => ex.label !== undefined)
+    : selected;
   const groups = groupBySplit(exported, options.splitFiles);
 
   const dataFiles: SplitFileMap = {};

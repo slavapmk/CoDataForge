@@ -22,7 +22,7 @@ LLAMA_FACTORY_TEMPLATES = {"chatml": "qwen", "kimi-chatml": "kimi_vl", "llama3":
 
 WARNING_RU = {
     "ALPACA_DPO_REJECTED_DROPPED": "В Alpaca нет полей для пар предпочтений. Отклонённый вариант пропускается, выбранный вариант становится ответом.",
-    "KTO_LABEL_DEFAULTED": "В записи KTO отсутствует метка. Сейчас экспорт подставляет true, поэтому укажите label явно, чтобы подтвердить, что ответ желательный.",
+    "KTO_LABEL_MISSING_SKIPPED": "Строка KTO без метки исключена из trainer-экспорта, поскольку trainer требует явную метку true/false.",
     "LOSS_MASKS_DROPPED": "Маски потерь обучения в этом формате не сохраняются.",
     "MODEL_TEMPLATE_REVIEW": "Перед обучением проверьте совместимость конфигурации, шаблона модели и установленной версии тренера.",
     "MULTITURN_COLLAPSED": "Структура диалога с несколькими ходами сворачивается в этом формате.",
@@ -147,7 +147,7 @@ def _row(ex: dict[str, Any], fmt: str, typ: str, options: dict[str, Any]) -> tup
     chosen, rejected = _messages(ex, "chosen"), _messages(ex, "rejected")
     completion = _messages(ex, "completion")
     answer = ex.get("answer", "")
-    label = ex.get("label", True)
+    label = ex.get("label")
     losses: list[tuple[str, str]] = []
     strip_prior = bool(options.get("strip_prior_thinking", False))
     prompt_context = typ in {"dpo", "kto", "rl"}
@@ -163,7 +163,8 @@ def _row(ex: dict[str, Any], fmt: str, typ: str, options: dict[str, Any]) -> tup
         if typ == "dpo":
             result.update(chosen=render(chosen), rejected=render(rejected))
         elif typ == "kto":
-            result.update(completion=render(completion), label=label)
+            result["completion"] = render(completion)
+            if "label" in ex: result["label"] = label
         elif typ == "rl":
             result["answer"] = answer
         if ex.get("tools"):
@@ -173,7 +174,9 @@ def _row(ex: dict[str, Any], fmt: str, typ: str, options: dict[str, Any]) -> tup
         if fmt == "axolotl" and typ != "sft":
             result = {"prompt": _text(prompt, reasoning, include_system, strip_prior, True, think_delimiters)}
             if typ == "dpo": result.update(chosen=_text(chosen, reasoning, include_system, strip_prior, False, think_delimiters), rejected=_text(rejected, reasoning, include_system, strip_prior, False, think_delimiters))
-            elif typ == "kto": result.update(completion=_text(completion, reasoning, include_system, strip_prior, False, think_delimiters), label=label)
+            elif typ == "kto":
+                result.update(completion=_text(completion, reasoning, include_system, strip_prior, False, think_delimiters))
+                if "label" in ex: result["label"] = label
             else: result["answer"] = answer
             losses.append(("ROLE_BOUNDARIES_FLATTENED", "Prompt and continuation roles are flattened to text."))
             if _has_tool_links(prompt, chosen, rejected, completion): losses.append(("TOOL_CALL_IDS_DROPPED", "Tool call IDs and tool result links are not represented by Axolotl user-defined columns."))
@@ -185,7 +188,8 @@ def _row(ex: dict[str, Any], fmt: str, typ: str, options: dict[str, Any]) -> tup
         elif typ == "dpo":
             result = {"prompt": msg, "chosen": render(chosen), "rejected": render(rejected)}
         elif typ == "kto":
-            result = {"prompt": msg, "completion": render(completion), "label": label}
+            result = {"prompt": msg, "completion": render(completion)}
+            if "label" in ex: result["label"] = label
         else:
             result = {"prompt": msg, "answer": answer}
         return result, losses
@@ -201,12 +205,16 @@ def _row(ex: dict[str, Any], fmt: str, typ: str, options: dict[str, Any]) -> tup
             if _has_tool_links(prompt, completion): losses.append(("TOOL_CALL_IDS_DROPPED", "Structured tool-call/result IDs in KTO records are not retained."))
         if typ == "sft": return {"messages": _llama_messages(prompt, reasoning, include_system, think_delimiters), **({"tools": _tools(ex, True)} if ex.get("tools") else {})}, losses
         if typ == "dpo": return {"messages": _llama_messages(prompt, reasoning, include_system, think_delimiters), "chosen": {"role": "assistant", "content": _text(chosen, reasoning, include_system, strip_prior, False, think_delimiters)}, "rejected": {"role": "assistant", "content": _text(rejected, reasoning, include_system, strip_prior, False, think_delimiters)}, **({"tools": _tools(ex, True)} if ex.get("tools") else {})}, losses + [("ROLE_BOUNDARIES_FLATTENED", "DPO continuations are flattened to assistant text.")]
-        return {"messages": _llama_messages(prompt, reasoning, include_system, think_delimiters) + _llama_messages(completion, reasoning, include_system, think_delimiters), "label": label, **({"tools": _tools(ex, True)} if ex.get("tools") else {})}, losses
+        result = {"messages": _llama_messages(prompt, reasoning, include_system, think_delimiters) + _llama_messages(completion, reasoning, include_system, think_delimiters), **({"tools": _tools(ex, True)} if ex.get("tools") else {})}
+        if "label" in ex: result["label"] = label
+        return result, losses
     if fmt == "ms-swift":
         if typ == "dpo":
             result = {"messages": msg + render(chosen), "rejected_response": _text(rejected, reasoning, include_system, strip_prior, False, think_delimiters)}
             losses.append(("REJECTED_TEXT_FLATTENED", "Rejected continuation is flattened to text."))
-        elif typ == "kto": result = {"messages": msg + render(completion), "label": label}
+        elif typ == "kto":
+            result = {"messages": msg + render(completion)}
+            if "label" in ex: result["label"] = label
         elif typ == "rl": result = {"messages": msg, "solution": answer}
         else: result = {"messages": msg}
         if typ == "dpo" and _has_tool_links(prompt, chosen, rejected):
@@ -337,7 +345,7 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
         return fmt, ([{"code": "REASONING_STYLE_DEFAULTED", "detail": detail, "detail_en": detail, "detail_ru": WARNING_RU["REASONING_STYLE_DEFAULTED"]}] if defaulted else [])
 
     warnings: dict[str, str] = {}
-    warning_rows: dict[str, set[str]] = {}
+    warning_rows: dict[str, list[str]] = {}
     model_id = options.get("target_model_hf_id") or options.get("target_model_id") or "REPLACE_WITH_BASE_MODEL"
     yaml_model_id = json.dumps(model_id, ensure_ascii=False)
     counts = {"train": 0, "validation": 0, "test": 0}
@@ -346,9 +354,11 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
     spools = {name: tempfile.TemporaryFile(mode="w+b") for name in counts}
     try:
         for row_index, original in enumerate(rows):
+            if typ == "kto" and fmt not in {"json", "jsonl"} and "label" not in original:
+                warning_rows.setdefault("KTO_LABEL_MISSING_SKIPPED", []).append(str(original["id"]) if original.get("id") else f"row:{row_index + 1}")
+                warnings["KTO_LABEL_MISSING_SKIPPED"] = f"KTO row {row_index + 1} has no explicit label and was skipped; trainer formats require label=true or label=false."
+                continue
             rendered, losses = _row(original, fmt, typ, options) if fmt not in {"json", "jsonl"} else (_canonical_record(original, typ, options), [])
-            if typ == "kto" and "label" not in original:
-                losses.append(("KTO_LABEL_DEFAULTED", "KTO record has no label; export defaults it to true. Set label explicitly to confirm that the completion is desirable."))
             if typ == "rl" and not original.get("answer"):
                 losses.append(("RL_ANSWER_MISSING", "RL record has no expected answer; the exported solution/answer field is empty. Add answer before training."))
             has_tools = has_tools or bool(rendered.get("tools"))
@@ -359,7 +369,7 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
                 warnings["REASONING_INLINE_OR_DROPPED"] = "This format cannot retain a separate Harmony thinking field; reasoning is inlined in message text."
             for code, detail in losses:
                 warnings[code] = detail
-                warning_rows.setdefault(code, set()).add(str(original["id"]) if original.get("id") else f"row:{row_index + 1}")
+                warning_rows.setdefault(code, []).append(str(original["id"]) if original.get("id") else f"row:{row_index + 1}")
             split = original.get("split", "train") if split_enabled else "train"
             if split not in spools: split = "train"
             spools[split].write(json.dumps(rendered, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
@@ -373,9 +383,9 @@ def write_bundle(rows, fmt: str, typ: str, options: dict[str, Any], project: dic
         warning_items = []
         for code, detail in sorted(warnings.items()):
             item = {"code": code, "detail": detail, "detail_en": detail, "detail_ru": WARNING_RU.get(code, detail)}
-            affected = sorted(warning_rows.get(code, set()))
+            affected = warning_rows.get(code, [])
             if affected:
-                item.update(affected_count=len(affected), sample_ids=affected[:5])
+                item.update(affected_count=len(affected), sample_ids=list(dict.fromkeys(affected))[:5])
             warning_items.append(item)
         project_name = re.sub(r"[^A-Za-z0-9_-]+", "_", str(project.get("name") or "dataset")).strip("_") or "dataset"
         slug = project_name.lower()

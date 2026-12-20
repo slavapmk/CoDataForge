@@ -148,7 +148,7 @@ export function buildLlamaFactoryRows(
         ...lfMessages(ex.messages, ctx, { context: 'prompt' }),
         ...lfMessages(ex.completion ?? [], ctx),
       ];
-      row['label'] = ex.label ?? true;
+      if (ex.label !== undefined) row['label'] = ex.label;
     }
     const tools = lfTools(ex);
     if (tools !== undefined) row['tools'] = tools;

@@ -416,9 +416,22 @@ describe('axolotl', () => {
       messages: [{ role: 'user', content: 'Q' }],
       completion: [{ role: 'assistant', content: 'A' }],
     });
-    const row = rows(buildExportBundle([missing], makeOptions({ framework: 'trl', datasetType: 'kto' }), QWEN))[0]!;
-    expect(row['label']).toBeUndefined();
-    expect(exportDataWarnings([missing], 'kto')).toContain('1 KTO example(s) have no label; no label will be invented.');
+    for (const framework of ['axolotl', 'trl', 'llama-factory', 'ms-swift', 'unsloth'] as const) {
+      const bundle = buildExportBundle([missing], makeOptions({ framework, datasetType: 'kto' }), QWEN);
+      expect(rows(bundle)).toEqual([]);
+      expect(JSON.parse(bundle.files.find((file) => file.path === 'metadata.json')!.content as string).examples.exported).toBe(0);
+    }
+    expect(exportDataWarnings([missing], 'kto')).toEqual([]);
+  });
+
+  it('keeps absent KTO labels in canonical JSONL and reports trainer omissions by row', () => {
+    const absent = createExample({ projectId: PROJECT, type: 'kto', messages: [{ role: 'user', content: 'Q' }], completion: [{ role: 'assistant', content: 'A' }] });
+    const duplicate = { ...absent, id: absent.id };
+    const canonical = rows(buildExportBundle([absent], makeOptions({ framework: 'jsonl', datasetType: 'kto' }), QWEN))[0]!;
+    expect(canonical['label']).toBeUndefined();
+    const trainer = buildExportBundle([absent, duplicate], makeOptions({ framework: 'trl', datasetType: 'kto' }), QWEN);
+    expect(rows(trainer)).toEqual([]);
+    expect(JSON.parse(trainer.files.find((file) => file.path === 'metadata.json')!.content as string).examples.exported).toBe(0);
   });
 
   it('wires validation split files as test_datasets for SFT', () => {

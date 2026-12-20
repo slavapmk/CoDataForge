@@ -166,14 +166,30 @@ class ServerExportFormatTests(unittest.TestCase):
             self.assertEqual([f"marker-{split}"], [row["messages"][1]["content"] for row in rows])
         self.assertIn("UNSLOTH_SPLITS_IGNORED", {item["code"] for item in warnings})
 
-    def test_missing_kto_label_and_rl_answer_are_reported_bilingually(self):
-        kto = {"id": "kto-row-2", "messages": [message("user", "Question")], "completion": [message("assistant", "Answer")]}
-        _, kto_warnings, _ = self.export("trl", "kto", [kto])
-        label_warning = next(item for item in kto_warnings if item["code"] == "KTO_LABEL_DEFAULTED")
-        self.assertIn("defaults it to true", label_warning["detail_en"])
-        self.assertIn("подставляет true", label_warning["detail_ru"])
-        self.assertEqual(label_warning["sample_ids"], ["kto-row-2"])
+    def test_kto_labels_preserve_boolean_and_skip_absent_for_trainers(self):
+        records = [
+            {"id": "same-id", "messages": [message("user", "Q")], "completion": [message("assistant", "yes")], "label": True},
+            {"id": "same-id", "messages": [message("user", "Q")], "completion": [message("assistant", "no")], "label": False},
+            {"id": "same-id", "messages": [message("user", "Q")], "completion": [message("assistant", "unknown")]},
+            {"id": "same-id", "messages": [message("user", "Q")], "completion": [message("assistant", "unknown too")]},
+            {"messages": [message("user", "Q")], "completion": [message("assistant", "unknown without id")]},
+        ]
+        for fmt in ("json", "jsonl"):
+            _, warnings, files = self.export(fmt, "kto", records)
+            rows = json.loads(files[fmt]) if fmt == "json" else [json.loads(line) for line in files[fmt].splitlines()]
+            self.assertEqual([row.get("label", "absent") for row in rows], [True, False, "absent", "absent", "absent"])
+            self.assertNotIn("KTO_LABEL_MISSING_SKIPPED", {item["code"] for item in warnings})
+        for fmt in ("axolotl", "trl", "llama-factory", "ms-swift", "unsloth"):
+            _, warnings, files = self.export(fmt, "kto", records)
+            rows = [json.loads(line) for line in files["data/train.jsonl"].splitlines()]
+            self.assertEqual([row["label"] for row in rows], [True, False])
+            warning = next(item for item in warnings if item["code"] == "KTO_LABEL_MISSING_SKIPPED")
+            self.assertEqual(warning["affected_count"], 3)
+            self.assertEqual(warning["sample_ids"], ["same-id", "row:5"])
+            self.assertIn("label=false", warning["detail_en"])
+            self.assertTrue(warning["detail_ru"])
 
+    def test_missing_rl_answer_is_reported_bilingually(self):
         rl = {"id": "rl-row-3", "messages": [message("user", "Question")]}
         _, rl_warnings, _ = self.export("trl", "rl", [rl])
         answer_warning = next(item for item in rl_warnings if item["code"] == "RL_ANSWER_MISSING")

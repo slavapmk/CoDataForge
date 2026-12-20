@@ -144,7 +144,14 @@ export function ExportPage() {
     [rows, exportedType],
   );
   const skipped = (rows?.length ?? 0) - exported.length;
-  const dataWarnings = useMemo(() => exportDataWarnings(exported, exportedType), [exported, exportedType]);
+  const dataWarnings = useMemo(() => {
+    const warnings = exportDataWarnings(exported, exportedType);
+    const missingKtoLabels = exportedType === 'kto' && framework !== 'jsonl'
+      ? exported.filter((example) => example.label === undefined).length
+      : 0;
+    if (missingKtoLabels > 0) warnings.push(translate(locale, 'exportKtoMissingLabelSkipped').replace('{count}', String(missingKtoLabels)));
+    return warnings;
+  }, [exported, exportedType, framework, locale]);
 
   const reasoningCount = useMemo(
     () => exported.reduce((n, e) => n + (hasReasoningTrace(e) ? 1 : 0), 0),

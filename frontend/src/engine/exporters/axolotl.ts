@@ -63,7 +63,7 @@ export function buildAxolotlRows(
       return examples.map((ex) => ({
         prompt: flattenMessagesText(ex.messages, ctx, { context: 'prompt' }),
         completion: flattenMessagesText(ex.completion ?? [], ctx),
-        label: ex.label ?? true,
+        ...(ex.label === undefined ? {} : { label: ex.label }),
       }));
     case 'rl':
       return examples.map((ex) => ({
