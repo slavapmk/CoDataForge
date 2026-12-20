@@ -1,0 +1,106 @@
+import { useEffect, useRef, useState } from 'react';
+import type { DatasetType, Project } from '@/engine/types';
+import { ApiError, projectsApi, type ProjectSummary } from '@/lib/api';
+
+export const PROJECT_SWITCHER_PAGE_SIZE = 50;
+
+export type ProjectSwitcherProject = Pick<Project, 'id' | 'name' | 'datasetType'>;
+export type ProjectSwitcherState =
+  | { projectId: string | undefined; status: 'loading' }
+  | { projectId: string | undefined; status: 'ready'; source: 'local' | 'server'; projects: ProjectSwitcherProject[] }
+  | { projectId: string; status: 'error'; error: unknown };
+
+class LocalProjectRouteNotFound extends Error {
+  constructor() { super('Project is not stored on the server.'); }
+}
+
+export function toSwitcherProject(project: ProjectSummary): ProjectSwitcherProject {
+  const datasetType: DatasetType = project.dataset_type === 'dpo' ? 'preference' : project.dataset_type;
+  return { id: project.id, name: project.name, datasetType };
+}
+
+/** Load the authorized server list only after confirming this route is a server project. */
+export async function loadAuthorizedProjectSwitcherProjects(projectId: string): Promise<ProjectSwitcherProject[]> {
+  try {
+    await projectsApi.get(projectId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) throw new LocalProjectRouteNotFound();
+    throw error;
+  }
+  const projects: ProjectSummary[] = [];
+  let cursor: string | null = null;
+  const requestedCursors = new Set<string>();
+  do {
+    if (cursor && requestedCursors.has(cursor)) throw new Error('Project list cursor repeated.');
+    if (cursor) requestedCursors.add(cursor);
+    const page = await projectsApi.list(cursor, PROJECT_SWITCHER_PAGE_SIZE);
+    projects.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+
+  const seen = new Set<string>();
+  return projects.filter((project) => {
+    if (seen.has(project.id)) return false;
+    seen.add(project.id);
+    return true;
+  }).map(toSwitcherProject);
+}
+
+export function isLocalProjectFallbackError(error: unknown): boolean {
+  return error instanceof LocalProjectRouteNotFound;
+}
+
+export function projectSwitcherStateForRoute(
+  routeProjectId: string | undefined,
+  state: ProjectSwitcherState,
+): ProjectSwitcherState {
+  return state.projectId === routeProjectId ? state : { projectId: routeProjectId, status: 'loading' };
+}
+
+export function projectSwitcherProjectsForRoute(
+  routeProjectId: string | undefined,
+  state: ProjectSwitcherState,
+  localProjects: ProjectSwitcherProject[],
+): ProjectSwitcherProject[] {
+  const scoped = projectSwitcherStateForRoute(routeProjectId, state);
+  if (scoped.status !== 'ready') return [];
+  return scoped.source === 'local' ? localProjects : scoped.projects;
+}
+
+export function useProjectSwitcherProjects(
+  projectId: string | undefined,
+  localProjects: ProjectSwitcherProject[],
+  serverEnabled: boolean,
+): { state: ProjectSwitcherState; retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<ProjectSwitcherState>({ projectId, status: 'loading' });
+  const localProjectsRef = useRef(localProjects);
+  localProjectsRef.current = localProjects;
+
+  useEffect(() => {
+    let active = true;
+    if (!projectId || !serverEnabled) {
+      setState({ projectId, status: 'ready', source: 'local', projects: localProjectsRef.current });
+      return () => { active = false; };
+    }
+
+    setState({ projectId, status: 'loading' });
+    void loadAuthorizedProjectSwitcherProjects(projectId).then((projects) => {
+      if (active) setState({ projectId, status: 'ready', source: 'server', projects });
+    }).catch((error: unknown) => {
+      if (!active) return;
+      if (isLocalProjectFallbackError(error)) {
+        setState({ projectId, status: 'ready', source: 'local', projects: localProjectsRef.current });
+      } else {
+        setState({ projectId, status: 'error', error });
+      }
+    });
+    return () => { active = false; };
+  }, [projectId, serverEnabled, attempt]);
+
+  const scopedState = projectSwitcherStateForRoute(projectId, state);
+  const currentState = scopedState.status === 'ready' && scopedState.source === 'local'
+    ? { ...scopedState, projects: localProjects }
+    : scopedState;
+  return { state: currentState, retry: () => setAttempt((value) => value + 1) };
+}

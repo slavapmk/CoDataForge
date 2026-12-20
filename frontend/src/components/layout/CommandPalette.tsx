@@ -30,7 +30,9 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent } from '@/components/ui/Dialog';
 import { TypeBadge } from '@/components/ui/Badge';
 import { Kbd } from '@/components/ui/Controls';
+import { apiErrorText } from '@/lib/api';
 import { useProjects } from '@/lib/hooks';
+import { useProjectSwitcherProjects } from '@/components/layout/projectSwitcher';
 import { useUiStore } from '@/lib/store';
 import { authApi } from '@/lib/auth';
 import { useAuthUserId } from '@/components/auth/AuthGate';
@@ -90,18 +92,24 @@ export function CommandPalette() {
   const setTheme = useUiStore((s) => s.setTheme);
   const userId = useAuthUserId();
   const preference = useThemePreference(userId, theme);
-  const projects = useProjects();
+  const localProjects = useProjects() ?? [];
   const undoStack = useUndoStore((s) => s.undoStack);
   const redoStack = useUndoStore((s) => s.redoStack);
   const navigate = useNavigate();
   const leaveNavigation = useDatasetLeaveNavigation();
   const match = useMatch('/p/:projectId/*');
   const projectId = match?.params.projectId;
+  const projectSwitcher = useProjectSwitcherProjects(
+    projectId,
+    projectId && !userId ? [] : localProjects,
+    Boolean(projectId && userId),
+  );
   const [search, setSearch] = useState('');
 
   const lastUndo = undoStack[undoStack.length - 1]?.label;
   const lastRedo = redoStack[redoStack.length - 1]?.label;
-  const otherProjects = projects?.filter((p) => p.id !== projectId) ?? [];
+  const switcherProjects = projectSwitcher.state.status === 'ready' ? projectSwitcher.state.projects : [];
+  const otherProjects = switcherProjects.filter((p) => p.id !== projectId);
 
   const toggleTheme = () => {
     const next = useUiStore.getState().theme === 'dark' ? 'light' : 'dark';
@@ -183,6 +191,23 @@ export function CommandPalette() {
                 <span>Settings</span>
               </PaletteItem>
             </Command.Group>
+
+            {projectId && projectSwitcher.state.status === 'loading' && (
+              <Command.Group heading={<GroupHeading>Projects</GroupHeading>}>
+                <span className="block px-2.5 py-2 text-xs text-ink-faint" role="status">{translate(preferredLocale(), 'wait')}</span>
+              </Command.Group>
+            )}
+
+            {projectId && projectSwitcher.state.status === 'error' && (
+              <Command.Group heading={<GroupHeading>Projects</GroupHeading>}>
+                <div className="flex items-center justify-between gap-3 px-2.5 py-2 text-xs text-danger" role="alert">
+                  <span>{apiErrorText(projectSwitcher.state.error, preferredLocale(), 'projectLoadError')}</span>
+                  <button type="button" className="shrink-0 underline underline-offset-2" onClick={projectSwitcher.retry}>
+                    {translate(preferredLocale(), 'retry')}
+                  </button>
+                </div>
+              </Command.Group>
+            )}
 
             {otherProjects.length > 0 && (
               <Command.Group heading={<GroupHeading>Projects</GroupHeading>}>
