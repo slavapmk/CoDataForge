@@ -9,9 +9,9 @@ import { acquireConfirmedSnapshot, heartbeatConflicts } from './editorSnapshot';
 
 type CanonicalData = { type: 'sft' | 'preference' | 'kto' | 'rl'; messages: Message[]; [key: string]: unknown };
 type PanelError = { reason: unknown; fallbackKey: LocaleKey };
-type Props = { projectId: string; userId: string | null; canEdit: boolean; conversation: ServerConversation<CanonicalData>; initialLeaseToken?: string; onClose: () => void; onSaved: (saved: ServerConversation<CanonicalData>) => void };
+type Props = { projectId: string; userId: string | null; canEdit: boolean; conversation: ServerConversation<CanonicalData>; initialLeaseToken?: string; leaveRequest?: { sequence: number; targetId: string | null } | null; onNavigate: (targetId: string | null) => void; onSaved: (saved: ServerConversation<CanonicalData>) => void };
 
-export function ServerConversationPanel({ projectId, userId, canEdit, conversation, initialLeaseToken, onClose, onSaved }: Props) {
+export function ServerConversationPanel({ projectId, userId, canEdit, conversation, initialLeaseToken, leaveRequest, onNavigate, onSaved }: Props) {
   const locale = preferredLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
@@ -45,6 +45,9 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   const lastSaveSucceeded = useRef(true);
   const idlePromptRef = useRef(false);
   const closingRef = useRef(false);
+  const handledLeaveSequence = useRef(0);
+  const requestedTarget = useRef<string | null>(null);
+  const hasRequestedTarget = useRef(false);
   const checkpointFingerprint = useRef(JSON.stringify({ data: conversation.data, status: conversation.status }));
   latest.current = { data, status, version, token: leaseToken };
 
@@ -322,7 +325,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     idlePromptRef.current = false;
     setIdlePrompt(false);
     setIdleChoice(null);
-    await close();
+    await close(null, true);
   }
 
   useEffect(() => {
@@ -357,7 +360,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     return { ...current, messages: [{ role: 'system', content }, ...current.messages] };
   });
 
-  async function close() {
+  async function close(targetId: string | null = null, allowUnsaved = false) {
     if (closingRef.current) return;
     closingRef.current = true;
     setClosing(true);
@@ -373,14 +376,30 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
       changed = fingerprint({ data: current.data, status: current.status }) !== fingerprint(baseline.current);
     }
     const unsaved = changed && (!lastSaveSucceeded.current || !current.token || leaseState !== 'held');
+    if (unsaved && !allowUnsaved) {
+      try { preserveDraft(current); } catch { /* Leave the editor open if recovery storage is unavailable. */ }
+      closingRef.current = false;
+      setClosing(false);
+      return;
+    }
     if (userId) {
       if (unsaved) localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, JSON.stringify({ data: current.data, status: current.status, version: current.version }));
       else if (!recoveryDraft) localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
     }
     if (ownedToken.current) await releaseOwned(ownedToken.current);
     window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: null, mode: 'view' } }));
-    onClose();
+    const destination = hasRequestedTarget.current ? requestedTarget.current : targetId;
+    hasRequestedTarget.current = false;
+    onNavigate(destination);
   }
+
+  useEffect(() => {
+    if (!leaveRequest || leaveRequest.sequence <= handledLeaveSequence.current) return;
+    handledLeaveSequence.current = leaveRequest.sequence;
+    requestedTarget.current = leaveRequest.targetId;
+    hasRequestedTarget.current = true;
+    void close(leaveRequest.targetId);
+  }, [leaveRequest]);
 
   function handlePanelKeyDown(event: KeyboardEvent<HTMLElement>) {
     noteUserActivity();
