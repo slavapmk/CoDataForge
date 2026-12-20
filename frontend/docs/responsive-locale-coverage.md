@@ -4,22 +4,22 @@ Base SHA: `48ba0f17c906b6ebbfdd2c9a387b168f146c33d7`.
 Branch: `task/responsive-locale-coverage`.
 Checkout: `C:/Users/Slava/AppData/Local/Temp/CoDataForge-worktrees/responsive-locale-coverage`.
 
-## Change
+## Changes
 
-Quality Scan had English-only headings, empty/progress/error feedback, score labels, summaries, and accessible labels while the app supports Russian. Added RU/EN scan copy and focused unit tests. The scan panel header now wraps and the panel uses `min-w-0` for narrow viewports.
+Quality Scan copy has RU/EN title, state, summary, result, score bucket, toast, and accessible labels. The panel header wraps and its panel uses `min-w-0` for narrow widths. RU unit assertions use actual Cyrillic source strings.
 
-## Verified here
+The Playwright smoke opens the application at `/app.html#/`. It uses the registration API to create its own unique synthetic owner, creates a project via the API, stages synthetic JSONL with the normal upload endpoint, and polls the normal import job endpoint until it succeeds with exactly 2 imported records and no errors. It then checks the server project UX. It does not depend on an existing account or the browser-local project branch.
 
-- `pnpm test`: 41 files, 713 tests passed.
-- `pnpm build`: passed. Vite reports existing chunks above 1500 kB.
-- `node --check frontend/scripts/responsive-locale-smoke.mjs`: passed.
-- Live browser/PG checks were not run here. No Docker was installed or started.
+## Verification
 
-## Playwright smoke
+- `pnpm test`: 41 files, 713 tests passed on the previous commit. After adding two RU assertions, rerun the command below before merging.
+- `pnpm build`: passed for the Quality Scan implementation. Vite reports existing chunks above 1500 kB.
+- `node --check frontend/scripts/responsive-locale-smoke.mjs`: passed after the server-project rewrite.
+- A live run in this attached environment was attempted at `http://127.0.0.1:5173`; it stopped before any assertion with `ERR_CONNECTION_REFUSED` at `/app.html`. No test account/project was created in that attempt. The target machine's running app is not reachable from this executor.
 
-The script creates a uniquely named synthetic account through registration and a project through the UI, then imports two synthetic conversations through Paste preview. It never reads or uses an existing account. The script refuses non-loopback base URLs. It checks document and body scroll widths against the viewport, a visible main heading and important action buttons, RU/EN labels, and both themes at each width.
+## Commands
 
-Install Playwright and Chromium into a separate temporary tool directory, then run against an already started runtime:
+Install Playwright and Chromium only in a separate temporary directory. Set BASE URL to the local loopback frontend whose `/app.html` is served and whose `/api/v1` proxy reaches the already running API/worker/PostgreSQL stack. No Docker is used.
 
 ```powershell
 $tool = Join-Path $env:TEMP 'cdf-playwright-tool'
@@ -27,19 +27,23 @@ npm install --prefix $tool --no-save playwright
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $tool 'browsers'
 & (Join-Path $tool 'node_modules\.bin\playwright.cmd') install chromium
 $env:CDF_PLAYWRIGHT_MODULE = Join-Path $tool 'node_modules\playwright\index.mjs'
-$env:CDF_BASE_URL = 'http://127.0.0.1:8080'
+$env:CDF_BASE_URL = 'http://127.0.0.1:5173'
 node frontend/scripts/responsive-locale-smoke.mjs
 ```
 
-`CDF_SMOKE_LOGIN` and `CDF_SMOKE_PASSWORD` are optional overrides for a dedicated synthetic registration. Without them, each run generates a unique synthetic login and password. The login and created project name are printed; the password is never printed. The script does not delete the account or project.
+Optional `CDF_SMOKE_LOGIN` and `CDF_SMOKE_PASSWORD` can set a dedicated synthetic registration. Defaults generate a unique login and password. Password is not printed. Account and project remain in the test database after the run; the smoke does not delete them.
 
-Routes checked for every RU/EN × light/dark × 1440/1024/390/320 CSS-pixel combination:
+## Coverage
 
-- `/#/` dashboard and New project action
-- `/#/p/:projectId/data` project command palette and navigation option
-- `/#/p/:projectId/import` import heading and Paste tab
-- `/#/p/:projectId/quality` quality heading and Find duplicates action
-- `/#/p/:projectId/export` export heading and Download ZIP action
-- `/#/settings` settings heading and appearance switch
+For RU/EN × light/dark × 1440/1024/390/320 CSS-pixel viewport combinations:
 
-The smoke does not cover editor variants. It checks actual CSS viewport sizes and does not emulate 200% zoom. Verify real desktop browser zoom separately by setting Chromium's browser zoom to 200%, then check reflow, focus visibility, clipping, and readable text. Record browser and OS. A doubled viewport or CSS transform does not count.
+- `/app.html#/`: dashboard heading, visible New project action, open/close create dialog
+- `/app.html#/p/:projectId/data`: open command palette and choose Quality, confirming actual navigation
+- `/app.html#/p/:projectId/quality`: server Quality heading and duplicate scan action; one real scan is run against the two synthetic records and must show no duplicates
+- `/app.html#/p/:projectId/import`: import heading, Paste tab, and text input
+- `/app.html#/p/:projectId/export`: server project heading and Server export section; one real export is started with drafts included and must reach Ready to download
+- `/app.html#/settings`: localized settings heading and appearance switch
+
+At each route the script compares both `document.documentElement.scrollWidth` and `document.body.scrollWidth` to the actual viewport. It checks rendered locale-specific headings/actions and verifies theme from the settings switch and root `light` class. Editor variants are excluded. The server scan and export are run once per overall matrix to avoid duplicating background jobs; their controls and routes are checked in every combination.
+
+Real 200% desktop browser zoom remains separate. Set Chromium browser zoom to 200% and check text readability, clipping, reflow, and focus visibility. The script does not substitute viewport scaling or CSS transforms for browser zoom.
