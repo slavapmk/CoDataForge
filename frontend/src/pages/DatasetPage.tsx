@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useBlocker, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import type { DatasetType, Message } from '@/engine/types';
 import { apiErrorText, conversationsApi, type ConversationStatus, type ServerConversation, type ServerConversationSummary } from '@/lib/api';
@@ -24,7 +24,6 @@ export function DatasetPage() {
   const userId = useAuthUserId();
   const [params, setParams] = useSearchParams();
   const [active, setActive] = useState<ServerConversation<ConversationData> | null>(null);
-  const navigationBlocker = useBlocker(({ currentLocation, nextLocation }) => Boolean(active) && currentLocation.pathname !== nextLocation.pathname);
   const [leaveRequest, setLeaveRequest] = useState<{ sequence: number; targetId: string | null } | null>(null);
   const leaveSequence = useRef(0);
   const pendingLeaveAction = useRef<'create' | 'trash' | null>(null);
@@ -91,11 +90,6 @@ export function DatasetPage() {
     return () => { alive = false; };
   }, [projectId, params]);
 
-  useEffect(() => {
-    if (navigationBlocker.state !== 'blocked' || !active) return;
-    setLeaveRequest({ sequence: ++leaveSequence.current, targetId: null });
-  }, [navigationBlocker.state, active?.id]);
-
   async function create() {
     if (!projectId || busy) return;
     setBusy(true);
@@ -125,12 +119,10 @@ export function DatasetPage() {
     pendingLeaveAction.current = null;
     if (action === 'create') void create();
     if (action === 'trash') setShowTrash((value) => !value);
-    if (navigationBlocker.state === 'blocked') navigationBlocker.proceed();
   }
 
   function cancelPendingLeaveAction() {
     pendingLeaveAction.current = null;
-    if (navigationBlocker.state === 'blocked') navigationBlocker.reset();
   }
 
   function toggleSelected(item: ServerConversationSummary, checked: boolean) {
@@ -144,7 +136,7 @@ export function DatasetPage() {
 
   async function runBulk(operation: 'tags' | 'split' | 'trash') {
     if (!projectId || bulkBusy) return;
-    const ids = Object.entries(selected);
+    const ids = Object.entries(selected).filter(([id]) => operation !== 'trash' || id !== active?.id);
     if (!ids.length) return;
     const toAdd = addTags.split(',').map((tag) => tag.trim()).filter(Boolean);
     const toRemove = removeTags.split(',').map((tag) => tag.trim()).filter(Boolean);
@@ -198,7 +190,7 @@ export function DatasetPage() {
     {bulkResults.length > 0 && <section inert={isMobile && Boolean(active)} aria-hidden={isMobile && Boolean(active)} className="mx-3 my-2 rounded border border-hairline bg-surface-2 p-2" aria-live="polite"><p className="text-sm font-medium">{t('bulkComplete')}: {bulkResults.filter((row) => row.state === 'updated').length} {t('bulkUpdated')}, {bulkResults.filter((row) => row.state === 'skipped').length} {t('bulkSkipped')}</p><ul className="mt-1 space-y-1 text-xs">{bulkResults.filter((row) => row.state === 'skipped').map((row) => <li key={row.id} className="flex flex-wrap gap-x-2"><span className="font-mono">{row.id.slice(0, 8)}</span><span>{t('bulkSkipped')}</span><span>{row.reason_code ? t((`bulkReason_${row.reason_code.toLowerCase()}`) as 'bulkReason_lease_busy' | 'bulkReason_version_conflict' | 'bulkReason_not_found' | 'bulkReason_project_forbidden' | 'bulkReason_in_trash') : t('requestError')}</span>{row.current_version !== null && <span>{t('bulkVersion')}: v{row.current_version}</span>}</li>)}</ul></section>}
     <div className="flex min-h-0 flex-1">
       <section inert={isMobile && Boolean(active)} aria-hidden={isMobile && Boolean(active)} className="min-h-0 flex-1 overflow-auto" aria-label={t('conversations')}>
-        {loading && items.length === 0 ? <div className="grid h-48 place-items-center"><Spinner /></div> : items.length === 0 && currentList.error !== null ? null : items.length === 0 ? <EmptyState icon={Plus} title={showTrash ? t('trashEmpty') : t('noConversations')} description={showTrash ? '' : t('createConversation')} action={!showTrash && canEdit ? <Button onClick={() => void create()}><Plus /> {t('newConversation')}</Button> : undefined} /> : <div role="list" className="divide-y divide-hairline">{items.map((item) => <div key={item.id} role="listitem" className="flex items-center gap-2 px-3 py-2 hover:bg-surface-2">{canEdit && !showTrash && <input type="checkbox" checked={selected[item.id] !== undefined} onChange={(event) => toggleSelected(item, event.target.checked)} aria-label={`${t('selectConversation')} ${item.preview ?? item.id}`} /> }<button data-conversation-id={item.id} onClick={() => !showTrash && requestSelect(item.id)} disabled={showTrash} className="flex min-w-0 flex-1 items-center gap-3 text-left"><span className="w-16 shrink-0 text-xs text-ink-dim">{t(item.status)}</span><span className="min-w-0 flex-1 truncate text-sm text-ink">{item.preview || t('untitledConversation')}</span><span className="text-xs text-ink-faint">v{item.version}</span></button>{canEdit && (showTrash ? <><Button size="xs" onClick={() => void conversationsApi.untrash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason }))}>{locale === 'ru' ? 'Восстановить' : 'Restore'}</Button>{canPermanentlyDelete && <Button size="xs" variant="danger" onClick={() => { if (window.confirm(locale === 'ru' ? 'Удалить диалог навсегда?' : 'Permanently delete this conversation?')) void conversationsApi.permanentlyDelete(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'Удалить навсегда' : 'Delete permanently'}</Button>}</> : <Button size="xs" variant="ghost" onClick={() => { if (window.confirm(locale === 'ru' ? 'Переместить диалог в корзину?' : 'Move this conversation to trash?')) void conversationsApi.trash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'В корзину' : 'Trash'}</Button>)}</div>)}</div>}
+      {loading && items.length === 0 ? <div className="grid h-48 place-items-center"><Spinner /></div> : items.length === 0 && currentList.error !== null ? null : items.length === 0 ? <EmptyState icon={Plus} title={showTrash ? t('trashEmpty') : t('noConversations')} description={showTrash ? '' : t('createConversation')} action={!showTrash && canEdit ? <Button onClick={() => void create()}><Plus /> {t('newConversation')}</Button> : undefined} /> : <div role="list" className="divide-y divide-hairline">{items.map((item) => <div key={item.id} role="listitem" className="flex items-center gap-2 px-3 py-2 hover:bg-surface-2">{canEdit && !showTrash && <input type="checkbox" checked={selected[item.id] !== undefined} onChange={(event) => toggleSelected(item, event.target.checked)} aria-label={`${t('selectConversation')} ${item.preview ?? item.id}`} /> }<button data-conversation-id={item.id} onClick={() => !showTrash && requestSelect(item.id)} disabled={showTrash} className="flex min-w-0 flex-1 items-center gap-3 text-left"><span className="w-16 shrink-0 text-xs text-ink-dim">{t(item.status)}</span><span className="min-w-0 flex-1 truncate text-sm text-ink">{item.preview || t('untitledConversation')}</span><span className="text-xs text-ink-faint">v{item.version}</span></button>{canEdit && (showTrash ? <><Button size="xs" onClick={() => void conversationsApi.untrash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason }))}>{locale === 'ru' ? 'Восстановить' : 'Restore'}</Button>{canPermanentlyDelete && <Button size="xs" variant="danger" onClick={() => { if (window.confirm(locale === 'ru' ? 'Удалить диалог навсегда?' : 'Permanently delete this conversation?')) void conversationsApi.permanentlyDelete(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'Удалить навсегда' : 'Delete permanently'}</Button>}</> : <Button size="xs" variant="ghost" disabled={item.id === active?.id} title={item.id === active?.id ? (locale === 'ru' ? 'Сначала закройте редактор' : 'Close the editor first') : undefined} onClick={() => { if (window.confirm(locale === 'ru' ? 'Переместить диалог в корзину?' : 'Move this conversation to trash?')) void conversationsApi.trash(projectId, item.id).then(() => void load(false)).catch((reason) => setError({ kind: 'api', reason })); }}>{locale === 'ru' ? 'В корзину' : 'Trash'}</Button>)}</div>)}</div>}
         {cursor && <div className="flex justify-center p-3"><Button variant="outline" disabled={loading} onClick={() => void load(true)}>{loading ? t('wait') : t('loadMore')}</Button></div>}
       </section>
       {active && <ServerConversationPanel key={active.id} projectId={projectId} userId={userId} canEdit={canEdit} conversation={active} initialLeaseToken={createdLease?.id === active.id ? createdLease.token : undefined} leaveRequest={leaveRequest} onNavigate={finishLeave} onLeaveCancelled={cancelPendingLeaveAction} onSaved={(saved) => { setActive(saved as ServerConversation<ConversationData>); void load(false); }} />}
