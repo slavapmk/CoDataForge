@@ -1294,7 +1294,21 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
     else:
         upload.state = "accepted"
         row.options = {**options, "upload_id": upload.id, "upload_path": upload.path, "upload_name": upload.filename}
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Concurrent retries can both pass the initial lookup. Let the unique
+        # constraint pick a winner, then return that persisted job to the loser.
+        db.rollback()
+        existing = db.scalar(select(BackgroundJob).where(
+            BackgroundJob.session_id == session_key,
+            BackgroundJob.idempotency_key == data.idempotency_key,
+        ))
+        if existing and existing.project_id == project_id and existing.kind == data.kind:
+            return job_out(existing)
+        if existing:
+            raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
+        raise
     db.refresh(row)
     return job_out(row)
 
