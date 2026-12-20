@@ -64,6 +64,7 @@ describe('ServerConversationPanel snapshot races', () => {
     const release = vi.spyOn(conversationsApi, 'releaseLease').mockResolvedValue(undefined);
     await mount();
     expect(message().disabled).toBe(true);
+    expect(host.textContent).toContain('v1');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('conversation version changed');
     expect(release).toHaveBeenCalledWith('p', 'c1', 'token');
   });
@@ -107,4 +108,76 @@ describe('ServerConversationPanel snapshot races', () => {
     await act(async () => secondHeartbeat.resolve(lease(2)));
     expect(host.textContent).toContain('v3'); expect(message().value).toBe('my second edit'); expect(message().disabled).toBe(false);
   });
+  it('blocks a queued save when a heartbeat is ahead of the preceding save', async () => {
+    const heartbeat = deferred<ReturnType<typeof lease>>();
+    const firstSave = deferred<ReturnType<typeof snapshot>>();
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValueOnce(lease(1)).mockReturnValueOnce(heartbeat.promise);
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockReturnValueOnce(firstSave.promise as never);
+    await mount();
+    await edit('first edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await act(async () => heartbeat.resolve(lease(3)));
+    await edit('second edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => firstSave.resolve(snapshot(2, 'first edit')));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('v2');
+    expect(message().value).toBe('second edit');
+    expect(message().disabled).toBe(true);
+    expect(JSON.parse(localStorage.getItem('codataforge.draft:u:p:c1')!)).toMatchObject({ version: 2, data: snapshot(2, 'second edit').data });
+  });
+
+  it('sends a queued ordinary autosave with the confirmed version and newer input', async () => {
+    const firstSave = deferred<ReturnType<typeof snapshot>>();
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockResolvedValue(snapshot(1, 'old') as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockReturnValueOnce(firstSave.promise as never).mockResolvedValueOnce(snapshot(3, 'second edit') as never);
+    await mount();
+    await edit('first edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    await edit('second edit');
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => firstSave.resolve(snapshot(2, 'first edit')));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1][2]).toMatchObject({ expected_version: 2, data: snapshot(2, 'second edit').data });
+    expect(message().value).toBe('second edit');
+    expect(host.textContent).toContain('v3');
+  });
+
+  it('releases an acquired lease when closed during the confirmation read', async () => {
+    const read = deferred<ReturnType<typeof snapshot>>();
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockReturnValue(read.promise as never);
+    const release = vi.spyOn(conversationsApi, 'releaseLease').mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    await act(async () => root.render(createElement(ServerConversationPanel, { projectId: 'p', userId: 'u', canEdit: true, conversation: snapshot(1, 'old') as never, onClose, onSaved })));
+    const close = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Close')!;
+    await act(async () => close.click());
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith('p', 'c1', 'token');
+    await act(async () => root.unmount());
+    await act(async () => read.resolve(snapshot(1, 'late')));
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('releases on unmount while the confirmation read is pending and ignores its late mismatch', async () => {
+    const read = deferred<ReturnType<typeof snapshot>>();
+    vi.spyOn(conversationsApi, 'acquireLease').mockResolvedValue(lease(1));
+    vi.spyOn(conversationsApi, 'get').mockReturnValue(read.promise as never);
+    const release = vi.spyOn(conversationsApi, 'releaseLease').mockResolvedValue(undefined);
+    const onSaved = vi.fn();
+    await act(async () => root.render(createElement(ServerConversationPanel, { projectId: 'p', userId: 'u', canEdit: true, conversation: snapshot(1, 'old') as never, onClose: vi.fn(), onSaved })));
+    await act(async () => root.unmount());
+    expect(release).toHaveBeenCalledTimes(1);
+    await act(async () => read.resolve(snapshot(2, 'late')));
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
 });

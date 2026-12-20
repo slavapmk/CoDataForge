@@ -35,6 +35,9 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
   const idleTimer = useRef<number | undefined>(undefined);
   const checkpointTimer = useRef<number | undefined>(undefined);
   const queue = useRef(Promise.resolve());
+  const observedVersion = useRef(0);
+  const conflictRef = useRef(false);
+  const ownedToken = useRef<string | null>(null);
   const latest = useRef({ data, status, version, token: leaseToken });
   const baseline = useRef({ data: structuredClone(conversation.data), status: conversation.status });
   const persistRef = useRef<(snapshot: { data: CanonicalData; status: ConversationStatus }) => Promise<void>>(async () => undefined);
@@ -72,6 +75,23 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     setRecoveryDraft(draft);
   }
 
+  function releaseOwned(token: string) {
+    if (ownedToken.current !== token) return Promise.resolve();
+    ownedToken.current = null;
+    return conversationsApi.releaseLease(projectId, conversation.id, token).catch(() => undefined);
+  }
+
+  function checkConflict() {
+    if (!conflictRef.current && observedVersion.current > latest.current.version) {
+      conflictRef.current = true;
+      lastSaveSucceeded.current = false;
+      if (fingerprint({ data: latest.current.data, status: latest.current.status }) !== fingerprint(baseline.current)) preserveDraft();
+      setSnapshotConflict(true); setLeaseState('lost');
+      window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } }));
+    }
+    return conflictRef.current;
+  }
+
   function armIdleTimer() {
     if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current);
     if (!canEdit || !userId || leaseState !== 'held' || idlePromptRef.current) return;
@@ -90,12 +110,21 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
       if (saved) setRecoveryDraft(JSON.parse(saved));
     } catch { setRecoveryDraft(null); }
     let snapshotReady = false;
+    let active = true;
     void acquireConfirmedSnapshot(
-      () => conversationsApi.acquireLease(projectId, conversation.id, initialLeaseToken),
+      async () => {
+        const lease = await conversationsApi.acquireLease(projectId, conversation.id, initialLeaseToken);
+        ownedToken.current = lease.lease_token;
+        if (!active || closingRef.current) {
+          await releaseOwned(lease.lease_token);
+          throw new Error('Panel closed');
+        }
+        return lease;
+      },
       () => conversationsApi.get(projectId, conversation.id) as Promise<ServerConversation<CanonicalData>>,
-      (token) => conversationsApi.releaseLease(projectId, conversation.id, token),
+      (token) => releaseOwned(token),
     ).then(({ lease, snapshot }) => {
-      if (!alive.current) { void conversationsApi.releaseLease(projectId, conversation.id, lease.lease_token).catch(() => undefined); return; }
+      if (!active || closingRef.current) { void releaseOwned(lease.lease_token); return; }
       snapshotReady = true;
       const freshData = structuredClone(snapshot.data);
       latest.current = { data: freshData, status: snapshot.status, version: snapshot.version, token: lease.lease_token };
@@ -105,7 +134,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
       onSaved(snapshot);
       window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } }));
     }).catch((reason: unknown) => {
-      if (!alive.current) return;
+      if (!active || closingRef.current) return;
       if (reason instanceof Error && reason.name === 'SnapshotConflict') setSnapshotConflict(true);
       else setError({ reason, fallbackKey: 'requestError' });
       setLeaseState(reason instanceof Error && 'status' in reason && reason.status === 423 ? 'busy' : 'lost');
@@ -114,20 +143,19 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
       const token = latest.current.token;
       if (!alive.current || !snapshotReady || idlePromptRef.current || !token) return;
       void conversationsApi.acquireLease(projectId, conversation.id, token).then((lease) => {
-        if (!alive.current) return;
+        if (!active || closingRef.current) return;
+        observedVersion.current = Math.max(observedVersion.current, lease.version);
         // A heartbeat can arrive before an already-started save response. Wait for it
         // before deciding whether the server has advanced independently.
         void heartbeatConflicts(lease.version, queue.current, () => latest.current.version).then((conflict) => {
-          if (!alive.current || !conflict) return;
-          if (fingerprint({ data: latest.current.data, status: latest.current.status }) !== fingerprint(baseline.current)) preserveDraft();
-          setSnapshotConflict(true); setLeaseState('lost');
-          window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } }));
+          if (!active || closingRef.current || !conflict) return;
+          checkConflict();
         });
       }).catch((reason: unknown) => {
-        if (alive.current) { setLeaseState('lost'); setError({ reason, fallbackKey: 'requestError' }); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } })); }
+        if (active && !closingRef.current) { setLeaseState('lost'); setError({ reason, fallbackKey: 'requestError' }); window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'view' } })); }
       });
     }, 30_000);
-    return () => { alive.current = false; window.clearInterval(heartbeat); if (timer.current !== undefined) window.clearTimeout(timer.current); if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current); if (checkpointTimer.current !== undefined) window.clearInterval(checkpointTimer.current); };
+    return () => { active = false; alive.current = false; if (ownedToken.current) void releaseOwned(ownedToken.current); window.clearInterval(heartbeat); if (timer.current !== undefined) window.clearTimeout(timer.current); if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current); if (checkpointTimer.current !== undefined) window.clearInterval(checkpointTimer.current); };
   }, [projectId, conversation.id, initialLeaseToken, userId, canEdit]);
 
   useEffect(() => {
@@ -142,13 +170,13 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     setSaveState('pending');
     lastSaveSucceeded.current = false;
     queue.current = queue.current.then(async () => {
-      if (!alive.current) return;
+      if (!alive.current || checkConflict()) return;
       const expected = latest.current.version;
       setSaveState('saving');
       try {
         const saved = await conversationsApi.save(projectId, conversation.id, { lease_token: token, expected_version: expected, status: snapshot.status, data: snapshot.data });
         if (!alive.current) return;
-        latest.current.version = saved.version; latest.current.token = saved.lease_token ?? token;
+        latest.current.version = saved.version; latest.current.token = saved.lease_token ?? token; ownedToken.current = saved.lease_token ?? token;
         setVersion(saved.version); setLeaseToken(saved.lease_token ?? token); setSaveState('saved'); setError(null); lastSaveSucceeded.current = true; baseline.current = { data: structuredClone(snapshot.data), status: snapshot.status }; checkpointFingerprint.current = fingerprint(snapshot);
         if (fingerprint({ data: latest.current.data, status: latest.current.status }) === fingerprint(snapshot)) { if (userId) localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`); setRecoveryDraft(null); }
         onSaved(saved);
@@ -165,7 +193,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     if (!canEdit || !userId || leaseState !== 'held' || idlePromptRef.current) return Promise.resolve();
     if (timer.current !== undefined) { window.clearTimeout(timer.current); timer.current = undefined; }
     queue.current = queue.current.then(async () => {
-      if (!alive.current || idlePromptRef.current) return;
+      if (!alive.current || idlePromptRef.current || checkConflict()) return;
       const snapshot = latest.current;
       if (!snapshot.token || leaseState !== 'held') return;
       const checkpointValue = { data: structuredClone(snapshot.data), status: snapshot.status };
@@ -175,7 +203,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
       try {
         const saved = await conversationsApi.save(projectId, conversation.id, { lease_token: snapshot.token, expected_version: snapshot.version, status: checkpointValue.status, data: checkpointValue.data });
         if (!alive.current) return;
-        latest.current.version = saved.version; latest.current.token = saved.lease_token ?? snapshot.token;
+        latest.current.version = saved.version; latest.current.token = saved.lease_token ?? snapshot.token; ownedToken.current = saved.lease_token ?? snapshot.token;
         setVersion(saved.version); setLeaseToken(saved.lease_token ?? snapshot.token); setSaveState('saved'); setError(null); lastSaveSucceeded.current = true;
         baseline.current = checkpointValue; checkpointFingerprint.current = checkpointMark;
         if (fingerprint({ data: latest.current.data, status: latest.current.status }) === checkpointMark) {
@@ -212,7 +240,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     const afterFlush = latest.current;
     const stillChanged = fingerprint({ data: afterFlush.data, status: afterFlush.status }) !== fingerprint(baseline.current);
     if (stillChanged || !lastSaveSucceeded.current) preserveDraft(afterFlush);
-    if (afterFlush.token) await conversationsApi.releaseLease(projectId, conversation.id, afterFlush.token).catch(() => undefined);
+    if (afterFlush.token) await releaseOwned(afterFlush.token);
     latest.current.token = null;
     setLeaseToken(null);
     setLeaseState('lost');
@@ -228,7 +256,10 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
     try {
       const lease = await conversationsApi.acquireLease(projectId, conversation.id);
       acquiredToken = lease.lease_token;
+      ownedToken.current = acquiredToken;
+      if (!alive.current || closingRef.current) { await releaseOwned(acquiredToken); return; }
       const current = await conversationsApi.get(projectId, conversation.id) as ServerConversation<CanonicalData>;
+      if (!alive.current || closingRef.current) { await releaseOwned(acquiredToken); return; }
       if (current.version !== previous.version) {
         preserveDraft(previous);
         setDraftVersionChanged(true);
@@ -249,7 +280,8 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
       onSaved(current);
       window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: conversation.id, mode: 'edit' } }));
     } catch (reason) {
-      if (acquiredToken) await conversationsApi.releaseLease(projectId, conversation.id, acquiredToken).catch(() => undefined);
+      if (acquiredToken) await releaseOwned(acquiredToken);
+      if (!alive.current || closingRef.current) return;
       const code = reason instanceof ApiError ? reason.status : Number((reason as { status?: unknown })?.status);
       if (code === 423) {
         preserveDraft(previous);
@@ -263,7 +295,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
         setError({ reason, fallbackKey: 'requestError' });
       }
     } finally {
-      setReacquiring(false);
+      if (alive.current && !closingRef.current) setReacquiring(false);
     }
   }
 
@@ -330,7 +362,7 @@ export function ServerConversationPanel({ projectId, userId, canEdit, conversati
       if (unsaved) localStorage.setItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`, JSON.stringify({ data: current.data, status: current.status, version: current.version }));
       else if (!recoveryDraft) localStorage.removeItem(`codataforge.draft:${userId}:${projectId}:${conversation.id}`);
     }
-    if (current.token) await conversationsApi.releaseLease(projectId, conversation.id, current.token).catch(() => undefined);
+    if (ownedToken.current) await releaseOwned(ownedToken.current);
     window.dispatchEvent(new CustomEvent('conversation-presence', { detail: { conversationId: null, mode: 'view' } }));
     onClose();
   }
