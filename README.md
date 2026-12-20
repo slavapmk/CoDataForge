@@ -61,3 +61,7 @@ Server framework exports are available for the supported combinations in the tab
 Saved conversation changes each create a version in history. This records changes at each accepted save, which is more frequent than a five-minute checkpoint during normal autosaving. Unsaved browser text is not part of server history; the client draft recovery flow is separate.
 
 Job states are `queued`, `running`, `succeeded`, `failed`, and `cancelled`. A job survives browser closure and service restart. Artifact access checks the submitting account, session, and current project membership.
+
+## Synthetic benchmark evidence
+
+The reported synthetic PostgreSQL benchmark for exact commit `093a5c5` used disposable PostgreSQL 16.2 with SCRAM. Its main sweep covered fixtures of 100, 1,000, and 10,000 conversations, with five measured requests per search limit (10, 50, and 100). On the 10,000-row fixture, reported median search latency was 32.106 ms at limit 10, 30.773 ms at limit 50, and 40.846 ms at limit 100. Export including download took 1.464 s and returned a 1,747,780-byte artifact. Import submitted one row per fixture size, not 10,000 rows. The report stated that cleanup left zero temporary databases. These are bounds from the reported run on `093a5c5`, not a performance claim for later commits or other environments. See [synthetic benchmark procedure](docs/synthetic-search-benchmark.md).
