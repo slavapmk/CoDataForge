@@ -41,7 +41,7 @@ jobs:
           docker compose -p cdf-browser-acceptance -f docker-compose.yaml up --build --detach
           for attempt in $(seq 1 60); do
             if curl --silent --fail http://127.0.0.1:8080/api/v1/health >/dev/null && \
-              curl --silent --fail http://127.0.0.1:8080/app.html | rg --quiet 'id="root"'; then
+              curl --silent --fail http://127.0.0.1:8080/app.html | grep -F 'id="root"' >/dev/null; then
               exit 0
             fi
             sleep 2
