@@ -1204,6 +1204,22 @@ def job_directory() -> Path:
     return path
 
 
+def is_job_idempotency_conflict(exc: IntegrityError) -> bool:
+    """Recognize only the unique key that makes job creation idempotent."""
+    original = exc.orig
+    diagnostic = getattr(original, "diag", None)
+    if diagnostic is not None:
+        return (
+            getattr(diagnostic, "table_name", None) == "background_jobs"
+            and getattr(diagnostic, "constraint_name", None)
+            == "background_jobs_session_id_idempotency_key_key"
+        )
+    return str(original) == (
+        "UNIQUE constraint failed: background_jobs.session_id, "
+        "background_jobs.idempotency_key"
+    )
+
+
 @app.post("/api/v1/projects/{project_id}/jobs", response_model=JobOut, status_code=202, tags=["jobs"])
 def create_job(project_id: str, data: JobCreate, share_token: str | None = Header(default=None, alias="X-Share-Token"), csrf_header: str | None = Header(default=None, alias="X-CSRF-Token"), auth=Depends(optional_session), db: Session = Depends(db_session)):
     user, session = auth if auth else (None, None)
@@ -1271,32 +1287,46 @@ def create_job(project_id: str, data: JobCreate, share_token: str | None = Heade
         # Serialize acceptance with TTL cleanup. Cleanup changes expired rows
         # to "deleting" under the same row lock before unlinking their files.
         upload = db.scalar(select(JobUpload).where(JobUpload.id == data.upload_id).with_for_update())
+        # Another matching request may have committed while this one waited on
+        # the upload row lock. Resolve its idempotency key before checking the
+        # now-accepted upload state.
+        existing = db.scalar(select(BackgroundJob).where(
+            BackgroundJob.session_id == session_key,
+            BackgroundJob.idempotency_key == data.idempotency_key,
+        ))
+        if existing and existing.project_id == project_id and existing.kind == data.kind:
+            return job_out(existing)
+        if existing:
+            raise HTTPException(409, detail={"code": "IDEMPOTENCY_KEY_REUSED", "message": "Idempotency key was used for another job"})
         if not upload or upload.project_id != project_id or upload.user_id != user.id or upload.session_id != session.id or upload.state != "staged":
             raise HTTPException(404, detail={"code": "UPLOAD_NOT_FOUND", "message": "Staged upload not found"})
         if Path(upload.filename).suffix.lower() not in {".jsonl", ".ndjson"}:
             raise HTTPException(422, detail={"code": "FORMAT_UNSUPPORTED", "message": "Server import currently supports JSONL only"})
     row = BackgroundJob(project_id=project_id, user_id=user.id if user else (share_context.created_by if share_context else None), session_id=session_key, access_context="share" if share_context else "member", share_id=share_context.id if share_context else None, kind=data.kind, state="queued", progress=0, options=options, report={"error_count": 0, "errors": []}, idempotency_key=data.idempotency_key)
     db.add(row)
-    db.flush()
-    if data.kind == "export":
-        canonical_type = "preference" if options["dataset_type"] == "dpo" else options["dataset_type"]
-        snapshot_select = select(
-            literal(row.id),
-            func.row_number().over(order_by=Conversation.id) - 1,
-            Conversation.id,
-            Conversation.version,
-            Conversation.status,
-            Conversation.data,
-        ).where(Conversation.project_id == project_id, Conversation.deleted_at.is_(None), Conversation.status.in_(statuses), func.coalesce(Conversation.data["type"].as_string(), "sft") == canonical_type)
-        if requested_ids is not None:
-            snapshot_select = snapshot_select.where(Conversation.id.in_(requested_ids))
-        db.execute(insert(JobSnapshotItem).from_select(["job_id", "ordinal", "conversation_id", "conversation_version", "status", "data"], snapshot_select))
-    else:
-        upload.state = "accepted"
-        row.options = {**options, "upload_id": upload.id, "upload_path": upload.path, "upload_name": upload.filename}
     try:
+        db.flush()
+        if data.kind == "export":
+            canonical_type = "preference" if options["dataset_type"] == "dpo" else options["dataset_type"]
+            snapshot_select = select(
+                literal(row.id),
+                func.row_number().over(order_by=Conversation.id) - 1,
+                Conversation.id,
+                Conversation.version,
+                Conversation.status,
+                Conversation.data,
+            ).where(Conversation.project_id == project_id, Conversation.deleted_at.is_(None), Conversation.status.in_(statuses), func.coalesce(Conversation.data["type"].as_string(), "sft") == canonical_type)
+            if requested_ids is not None:
+                snapshot_select = snapshot_select.where(Conversation.id.in_(requested_ids))
+            db.execute(insert(JobSnapshotItem).from_select(["job_id", "ordinal", "conversation_id", "conversation_version", "status", "data"], snapshot_select))
+        else:
+            upload.state = "accepted"
+            row.options = {**options, "upload_id": upload.id, "upload_path": upload.path, "upload_name": upload.filename}
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
+        if not is_job_idempotency_conflict(exc):
+            db.rollback()
+            raise
         # Concurrent retries can both pass the initial lookup. Let the unique
         # constraint pick a winner, then return that persisted job to the loser.
         db.rollback()
