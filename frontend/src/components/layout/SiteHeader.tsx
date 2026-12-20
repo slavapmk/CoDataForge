@@ -10,10 +10,10 @@ import { useUiStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { preferredLocale, translate } from '@/lib/locale';
 import { authApi } from '@/lib/auth';
-import { useAuthControls } from '@/components/auth/AuthGate';
+import { useAuthControls, useAuthUserId } from '@/components/auth/AuthGate';
 import { AuthUserMenu } from '@/components/auth/AuthUserMenu';
 import { toast } from 'sonner';
-import { applyThemePreference } from '@/lib/themePreference';
+import { useThemePreference } from '@/lib/themePreference';
 
 export const GITHUB_URL = 'https://github.com/natekali/dataforge';
 
@@ -50,13 +50,14 @@ function navLinkClass(isActive: boolean): string {
 export function SiteHeader() {
   const locale = preferredLocale();
   const account = useAuthControls();
+  const userId = useAuthUserId();
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
+  const preference = useThemePreference(userId, theme);
   const changeTheme = () => {
-    const previous = theme;
-    const next = theme === 'dark' ? 'light' : 'dark';
-    void applyThemePreference(next, previous, account ? 'authenticated' : null, setTheme, (value) => authApi.updatePreferences({ theme: value }))
-      .catch(() => toast.error(translate(locale, 'themeSaveFailed')));
+    const next = useUiStore.getState().theme === 'dark' ? 'light' : 'dark';
+    preference.choose(next, setTheme, (value) => authApi.updatePreferences({ theme: value }),
+      () => toast.error(translate(locale, 'themeSaveFailed')));
   };
   const themeLabel = locale === 'ru'
     ? theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'

@@ -34,7 +34,7 @@ import { useProjects } from '@/lib/hooks';
 import { useUiStore } from '@/lib/store';
 import { authApi } from '@/lib/auth';
 import { useAuthUserId } from '@/components/auth/AuthGate';
-import { applyThemePreference } from '@/lib/themePreference';
+import { useThemePreference } from '@/lib/themePreference';
 import { preferredLocale, translate } from '@/lib/locale';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { cn } from '@/lib/utils';
@@ -88,6 +88,7 @@ export function CommandPalette() {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   const userId = useAuthUserId();
+  const preference = useThemePreference(userId, theme);
   const projects = useProjects();
   const undoStack = useUndoStore((s) => s.undoStack);
   const redoStack = useUndoStore((s) => s.redoStack);
@@ -101,10 +102,9 @@ export function CommandPalette() {
   const otherProjects = projects?.filter((p) => p.id !== projectId) ?? [];
 
   const toggleTheme = () => {
-    const previous = theme;
-    const next = theme === 'dark' ? 'light' : 'dark';
-    void applyThemePreference(next, previous, userId, setTheme, (value) => authApi.updatePreferences({ theme: value }))
-      .catch(() => toast.error(translate(preferredLocale(), 'themeSaveFailed')));
+    const next = useUiStore.getState().theme === 'dark' ? 'light' : 'dark';
+    preference.choose(next, setTheme, (value) => authApi.updatePreferences({ theme: value }),
+      () => toast.error(translate(preferredLocale(), 'themeSaveFailed')));
   };
 
   const handleOpenChange = (next: boolean) => {

@@ -17,8 +17,8 @@ import { fmtNum } from '@/lib/utils';
 import type { Project } from '@/engine/types';
 import { preferredLocale, translate } from '@/lib/locale';
 import { authApi } from '@/lib/auth';
-import { useAuthControls } from '@/components/auth/AuthGate';
-import { applyThemePreference } from '@/lib/themePreference';
+import { useAuthControls, useAuthUserId } from '@/components/auth/AuthGate';
+import { useThemePreference } from '@/lib/themePreference';
 import { AuthUserMenu } from '@/components/auth/AuthUserMenu';
 
 /** True on macOS, where the palette shortcut renders as ⌘ instead of Ctrl. */
@@ -32,16 +32,17 @@ const PALETTE_HINT = isMacPlatform() ? '⌘ K' : 'Ctrl K';
 export function TopBar({ project }: { project: Project }) {
   const locale = preferredLocale();
   const account = useAuthControls();
+  const userId = useAuthUserId();
   const counts = useProjectCounts();
   const canUndo = useUndoStore((s) => s.undoStack.length > 0);
   const canRedo = useUndoStore((s) => s.redoStack.length > 0);
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
+  const preference = useThemePreference(userId, theme);
   const changeTheme = () => {
-    const previous = theme;
-    const next = theme === 'dark' ? 'light' : 'dark';
-    void applyThemePreference(next, previous, account ? 'authenticated' : null, setTheme, (value) => authApi.updatePreferences({ theme: value }))
-      .catch(() => toast.error(translate(locale, 'themeSaveFailed')));
+    const next = useUiStore.getState().theme === 'dark' ? 'light' : 'dark';
+    preference.choose(next, setTheme, (value) => authApi.updatePreferences({ theme: value }),
+      () => toast.error(translate(locale, 'themeSaveFailed')));
   };
   const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen);
 

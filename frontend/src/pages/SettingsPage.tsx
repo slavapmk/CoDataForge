@@ -11,7 +11,7 @@ import { useProviderConfigs, useSetting } from '@/lib/hooks';
 import { useUiStore } from '@/lib/store';
 import { authApi } from '@/lib/auth';
 import { useAuthUserId } from '@/components/auth/AuthGate';
-import { applyThemePreference } from '@/lib/themePreference';
+import { useThemePreference } from '@/lib/themePreference';
 import { Badge } from '@/components/ui/Badge';
 import { Spinner, Switch } from '@/components/ui/Controls';
 import { Input, Label } from '@/components/ui/Input';
@@ -105,20 +105,11 @@ export function SettingsPage() {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   const userId = useAuthUserId();
-  const [themeSaving, setThemeSaving] = useState(false);
-  const [themeSaveFailed, setThemeSaveFailed] = useState(false);
+  const preference = useThemePreference(userId, theme);
 
-  async function changeTheme(next: 'light' | 'dark') {
-    if (themeSaving || next === theme) return;
-    setThemeSaveFailed(false);
-    setThemeSaving(Boolean(userId));
-    try {
-      await applyThemePreference(next, theme, userId, setTheme, (value) => authApi.updatePreferences({ theme: value }));
-    } catch {
-      setThemeSaveFailed(true);
-    } finally {
-      setThemeSaving(false);
-    }
+  function changeTheme(next: 'light' | 'dark') {
+    if (next === useUiStore.getState().theme) return;
+    preference.choose(next, setTheme, (value) => authApi.updatePreferences({ theme: value }));
   }
 
   return (
@@ -183,11 +174,10 @@ export function SettingsPage() {
             <Switch
               id="light-theme"
               checked={theme === 'light'}
-              disabled={themeSaving}
               onCheckedChange={(checked) => { void changeTheme(checked ? 'light' : 'dark'); }}
             />
           </div>
-          {themeSaveFailed && <p role="alert" className="text-[13px] text-danger">{t('themeSaveFailed')}</p>}
+          {preference.failed && <p role="alert" className="text-[13px] text-danger">{t('themeSaveFailed')}</p>}
         </Section>
 
         <Section kicker="CoDataForge" title={t('about')}>

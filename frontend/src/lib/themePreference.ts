@@ -1,20 +1,113 @@
+import { useEffect, useSyncExternalStore } from 'react';
 import type { Theme } from './theme';
+import { useUiStore } from './store';
 
-/** Apply immediately, but restore the previous local choice if the account write fails. */
-export async function applyThemePreference(
-  next: Theme,
-  current: Theme,
-  userId: string | null,
-  setTheme: (theme: Theme) => void,
-  save: (theme: Theme) => Promise<unknown>,
-): Promise<void> {
-  setTheme(next);
-  if (!userId) return;
+type Choice = {
+  theme: Theme;
+  epoch: number;
+  serial: number;
+  setTheme: (theme: Theme) => void;
+  save: (theme: Theme) => Promise<unknown>;
+  fail: () => void;
+};
+type Account = { confirmed: Theme; running: boolean; pending?: Choice };
 
-  try {
-    await save(next);
-  } catch (error) {
-    setTheme(current);
-    throw error;
+/** One in-flight write and at most one coalesced choice per account. */
+export class ThemePreferenceCoordinator {
+  private accounts = new Map<string, Account>();
+  private userId: string | null = null;
+  private epoch = 0;
+  private serial = 0;
+  private listeners = new Set<() => void>();
+  private failed = false;
+  private mounts = 0;
+  private active = false;
+
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  getFailure = () => this.failed;
+  private setFailure(value: boolean) {
+    if (this.failed === value) return;
+    this.failed = value;
+    this.listeners.forEach((listener) => listener());
   }
+
+  mount(userId: string | null, current: Theme) {
+    if (!this.active || this.userId !== userId) {
+      this.epoch++;
+      this.active = true;
+      this.userId = userId;
+      for (const account of this.accounts.values()) account.pending = undefined;
+      if (userId) {
+        const account = this.accounts.get(userId);
+        if (account) account.confirmed = current;
+        else this.accounts.set(userId, { confirmed: current, running: false });
+      }
+      this.setFailure(false);
+    }
+    this.mounts++;
+    const epoch = this.epoch;
+    return () => {
+      this.mounts--;
+      // A route change can replace all surfaces in the same React commit.
+      queueMicrotask(() => {
+        if (this.mounts === 0 && this.epoch === epoch) {
+          this.epoch++;
+          this.active = false;
+          for (const account of this.accounts.values()) account.pending = undefined;
+          this.setFailure(false);
+        }
+      });
+    };
+  }
+
+  choose(next: Theme, current: Theme, userId: string | null, setTheme: Choice['setTheme'], save: Choice['save'], fail: Choice['fail']) {
+    const serial = ++this.serial;
+    this.setFailure(false);
+    setTheme(next);
+    if (!userId) return;
+    let account = this.accounts.get(userId);
+    if (!account) {
+      account = { confirmed: current, running: false };
+      this.accounts.set(userId, account);
+    }
+    account.pending = { theme: next, epoch: this.epoch, serial, setTheme, save, fail };
+    this.drain(userId, account);
+  }
+
+  private drain(userId: string, account: Account) {
+    if (account.running || !account.pending) return;
+    const choice = account.pending;
+    account.pending = undefined;
+    if (choice.epoch !== this.epoch || this.userId !== userId) return;
+    account.running = true;
+    // Invoke immediately so that a later session cannot change the credentials
+    // before this request starts. Never start a superseded queued request.
+    let request: Promise<unknown>;
+    try { request = choice.save(choice.theme); } catch (error) { request = Promise.reject(error); }
+    void request.then(() => {
+      account.confirmed = choice.theme;
+    }, () => {
+      if (choice.epoch === this.epoch && this.userId === userId && choice.serial === this.serial) {
+        choice.setTheme(account.confirmed);
+        this.setFailure(true);
+        choice.fail();
+      }
+    }).finally(() => {
+      account.running = false;
+      this.drain(userId, account);
+    });
+  }
+}
+
+const coordinator = new ThemePreferenceCoordinator();
+
+/** Share ordering, failure state and session lifetime across all theme controls. */
+export function useThemePreference(userId: string | null, theme: Theme) {
+  useEffect(() => coordinator.mount(userId, theme), [userId]);
+  const failed = useSyncExternalStore(coordinator.subscribe, coordinator.getFailure, coordinator.getFailure);
+  return {
+    failed,
+    choose: (next: Theme, setTheme: Choice['setTheme'], save: Choice['save'], fail: Choice['fail'] = () => {}) =>
+      coordinator.choose(next, useUiStore.getState().theme, userId, setTheme, save, fail),
+  };
 }
