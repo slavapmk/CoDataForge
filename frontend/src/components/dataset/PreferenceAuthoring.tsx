@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Input';
 
 export type PreferenceData = {
-  type: 'preference' | 'kto' | 'rl';
+  type: 'dpo' | 'preference' | 'kto' | 'rl';
   messages: Message[];
   chosen?: Message[];
   rejected?: Message[];
@@ -40,7 +40,7 @@ export function PreferenceAuthoring({ data, editable, locale, onChange }: Props)
     <Button size="xs" variant="outline" className="mt-2" disabled={!editable} onClick={() => updateMessages(key, [...messages, { role: assistantOnly ? 'assistant' : 'user', content: '' }])}>{t.add}</Button>
   </section>;
 
-  if (data.type === 'preference') return <div className="space-y-3">
+  if (data.type === 'preference' || data.type === 'dpo') return <div className="space-y-3">
     {list(t.prompt, 'messages', data.messages)}
     <div className="grid gap-3 md:grid-cols-2">{list(t.chosen, 'chosen', data.chosen ?? [], true)}{list(t.rejected, 'rejected', data.rejected ?? [], true)}</div>
     <Button size="xs" variant="outline" disabled={!editable} aria-label={t.swap} onClick={() => onChange({ ...data, chosen: data.rejected ?? [], rejected: data.chosen ?? [] })}>{t.swap}</Button>

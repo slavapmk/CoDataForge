@@ -99,6 +99,40 @@ describe('ServerConversationPanel snapshot races', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { type: 'dpo', data: { type: 'dpo', messages: [{ role: 'user', content: 'Q' }], chosen: [{ role: 'assistant', content: 'A' }], rejected: [{ role: 'assistant', content: 'B' }] }, label: 'Chosen response 1', value: 'A edited' },
+    { type: 'kto', data: { type: 'kto', messages: [{ role: 'user', content: 'Q' }], completion: [{ role: 'assistant', content: 'A' }], label: true }, label: 'Completion 1', value: 'A edited' },
+    { type: 'rl', data: { type: 'rl', messages: [{ role: 'user', content: 'Q' }], answer: '42' }, label: 'Verifiable answer', value: '43' },
+  ])('edits, saves and reopens persisted $type authoring data', async ({ data, label, value }) => {
+    let current: { id: string; version: number; status: 'draft' | 'review' | 'ready'; data: Record<string, unknown> } = { id: 'c1', version: 1, status: 'draft', data };
+    vi.spyOn(conversationsApi, 'acquireLease').mockImplementation(async () => lease(current.version));
+    vi.spyOn(conversationsApi, 'get').mockImplementation(async () => current as never);
+    const save = vi.spyOn(conversationsApi, 'save').mockImplementation(async (_project, _id, body) => {
+      current = { ...current, version: current.version + 1, status: body.status, data: body.data as Record<string, unknown> };
+      return { ...current, lease_token: 'token' } as never;
+    });
+    await act(async () => root.render(createElement(ServerConversationPanel, { projectId: 'p', userId: 'u', canEdit: true, conversation: current as never, onNavigate: vi.fn(), onSaved: vi.fn() })));
+    const field = host.querySelector(`textarea[aria-label="${label}"]`) as HTMLTextAreaElement;
+    expect(field).toBeTruthy();
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })); });
+    if (data.type === 'kto') {
+      const falseLabel = [...host.querySelectorAll('input[type=radio]')].find((input) => input.parentElement?.textContent?.includes('false')) as HTMLInputElement;
+      await act(async () => falseLabel.click());
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('v2');
+    const persisted = save.mock.calls[0][2].data;
+    if (data.type === 'kto') expect(persisted).toMatchObject({ completion: [{ content: value }], label: false });
+    if (data.type === 'dpo') expect(persisted).toMatchObject({ chosen: [{ content: value }], rejected: [{ content: 'B' }] });
+    if (data.type === 'rl') expect(persisted).toMatchObject({ answer: value });
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(createElement(ServerConversationPanel, { projectId: 'p', userId: 'u', canEdit: true, conversation: current as never, onNavigate: vi.fn(), onSaved: vi.fn() })));
+    expect((host.querySelector(`textarea[aria-label="${label}"]`) as HTMLTextAreaElement).value).toBe(value);
+    if (data.type === 'kto') expect((host.querySelectorAll('input[type=radio]')[1] as HTMLInputElement).checked).toBe(true);
+  });
+
   it('keeps input disabled until the body fetched after lease acquisition is confirmed', async () => {
     const acquire = deferred<ReturnType<typeof lease>>();
     const read = deferred<ReturnType<typeof snapshot>>();

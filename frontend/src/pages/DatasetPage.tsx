@@ -37,6 +37,7 @@ export function DatasetPage() {
   const [showTrash, setShowTrash] = useState(false);
   const [canPermanentlyDelete, setCanPermanentlyDelete] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
+  const [datasetType, setDatasetType] = useState<DatasetType>('sft');
   const [error, setError] = useState<DatasetError | null>(null);
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -78,7 +79,7 @@ export function DatasetPage() {
   const { items, cursor, loading } = currentList;
   const load = useCallback((append = false) => loader.load(append), [loader]);
 
-  useEffect(() => { if (projectId) void projectsApi.get(projectId).then((project) => { setCanPermanentlyDelete(project.my_role === 'owner' || project.my_role === 'co_owner'); setCanEdit(project.my_role !== 'reader'); }).catch(() => { setCanPermanentlyDelete(false); setCanEdit(false); }); }, [projectId]);
+  useEffect(() => { if (projectId) void projectsApi.get(projectId).then((project) => { setCanPermanentlyDelete(project.my_role === 'owner' || project.my_role === 'co_owner'); setCanEdit(project.my_role !== 'reader'); setDatasetType(project.dataset_type === 'dpo' ? 'preference' : project.dataset_type ?? 'sft'); }).catch(() => { setCanPermanentlyDelete(false); setCanEdit(false); setDatasetType('sft'); }); }, [projectId]);
 
   useEffect(() => {
     if (projectId) void loader.start(listKey, { projectId, status, query, showTrash });
@@ -97,7 +98,7 @@ export function DatasetPage() {
     if (!projectId || busy) return;
     setBusy(true);
     try {
-      const created = await conversationsApi.create(projectId, createEmptyConversationData());
+      const created = await conversationsApi.create(projectId, createEmptyConversationData(datasetType));
       if (created.lease_token) setCreatedLease({ id: created.id, token: created.lease_token });
       setParams((previous) => { const next = new URLSearchParams(previous); next.set('ex', created.id); return next; });
       await load(false);
