@@ -131,7 +131,7 @@ export function PasteImport({ projectId }: { projectId: string }) {
           </Button>
         )}
       </div>
-      {result && <ImportPreview result={result} onDiscard={() => setResult(null)} />}
+      {result && <ImportPreview projectId={projectId} result={result} onDiscard={() => setResult(null)} />}
     </div>
   );
 }

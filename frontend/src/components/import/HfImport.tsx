@@ -416,7 +416,7 @@ export function HfImport({ projectId }: { projectId: string }) {
         </section>
       )}
 
-      {result && <ImportPreview result={result} onDiscard={() => setResult(null)} />}
+      {result && <ImportPreview projectId={projectId} result={result} onDiscard={() => setResult(null)} />}
     </div>
   );
 }

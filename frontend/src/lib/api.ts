@@ -166,9 +166,15 @@ export const conversationsApi = {
 
 export type JobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type ServerJob = { id: string; project_id: string; kind: 'import' | 'export'; state: JobState; progress: number; report: Record<string, unknown>; error_code: string | null; created_at: string; updated_at: string; finished_at: string | null };
+export type StagedUpload = { id: string; filename: string; size_bytes: number; state: string };
 export const jobsApi = {
-  create(projectId: string, input: { kind: 'import' | 'export'; options: Record<string, unknown>; idempotency_key: string }) {
+  create(projectId: string, input: { kind: 'import' | 'export'; options: Record<string, unknown>; idempotency_key: string; upload_id?: string }) {
     return apiRequest<ServerJob>(`/projects/${encodeURIComponent(projectId)}/jobs`, { method: 'POST', body: input });
+  },
+  upload(projectId: string, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return apiRequest<StagedUpload>(`/projects/${encodeURIComponent(projectId)}/uploads`, { method: 'POST', body });
   },
   get(jobId: string, shareToken?: string | null) { return apiRequest<ServerJob>(`/jobs/${encodeURIComponent(jobId)}`, { shareToken: shareToken ?? getActiveShareToken() ?? undefined }); },
   cancel(jobId: string, shareToken?: string | null) { return apiRequest<ServerJob>(`/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', body: {}, shareToken: shareToken ?? getActiveShareToken() ?? undefined }); },

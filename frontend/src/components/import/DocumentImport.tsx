@@ -188,7 +188,7 @@ export function DocumentImport({
       )}
 
       {pairsResult && (
-        <ImportPreview result={pairsResult} onDiscard={() => setPairsResult(null)} />
+        <ImportPreview projectId={projectId} result={pairsResult} onDiscard={() => setPairsResult(null)} />
       )}
 
       <section className="panel" aria-label={translate(locale, 'generateWithAi')}>

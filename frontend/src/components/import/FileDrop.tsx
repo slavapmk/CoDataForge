@@ -214,7 +214,7 @@ export function FileDrop({
             )}
           </div>
           {entry.result && (
-            <ImportPreview result={entry.result} onDiscard={() => removeEntry(entry.id)} />
+            <ImportPreview projectId={projectId} result={entry.result} onDiscard={() => removeEntry(entry.id)} />
           )}
         </div>
       ))}
