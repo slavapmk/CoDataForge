@@ -272,7 +272,7 @@ paths:
       parameters:
         - {in: path, name: project_id, required: true, schema: {type: string, format: uuid}}
         - {$ref: '#/components/parameters/CsrfHeader'}
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OwnerTransfer'}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProjectOwnerTransfer'}}}}
       responses: {'200': {description: Ownership transferred}, '403': {$ref: '#/components/responses/Forbidden'}}
   /projects/{project_id}/shares:
     get:
@@ -810,7 +810,7 @@ components:
       type: object
       required: [login, role]
       properties:
-        login: {type: string}
+        login: {type: string, minLength: 1, maxLength: 64}
         role: {type: string, enum: [co_owner, editor, reader]}
     Member:
       type: object
@@ -857,7 +857,12 @@ components:
       type: object
       required: [login]
       properties:
-        login: {type: string}
+        login: {type: string, minLength: 1, maxLength: 64}
+    ProjectOwnerTransfer:
+      type: object
+      required: [user_id]
+      properties:
+        user_id: {type: string, minLength: 1, maxLength: 128}
     BootstrapCredentials:
       type: object
       required: [current_login, current_password, login, password]

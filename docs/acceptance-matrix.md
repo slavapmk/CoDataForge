@@ -11,6 +11,10 @@ Evidence labels:
 - **NOT RUN**: explicitly not run or not evidenced in the source records available for this assessment.
 - **PARTIAL**: evidence exists for a subset; remaining required dimensions are listed.
 
+## Guest-share positive API evidence
+
+- On exact code-identical source `82aac2607c9495a0a9f55bba9a344e79a0618aa5`, disposable PostgreSQL 16.2 ordinary API verified owner-view and co-owner edit/export shares, anonymous read, authenticated edit with lease and save, two viewer tabs and editor heartbeat in distinct contexts, normal account role/list, and real worker `succeeded` JSONL. UI, tab closure/expiry, refusal and security scenarios were not exercised.
+
 The detailed user prompts are local inputs, not committed repository artifacts. This matrix summarizes their mandatory criteria and links the committed code to public GitHub paths pinned to the assessed commit. A green status does not mean all roles, error cases or environmental conditions passed.
 
 ## Mandatory acceptance matrix
