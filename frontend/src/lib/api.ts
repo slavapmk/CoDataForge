@@ -59,6 +59,10 @@ export type ApiRequestOptions = Omit<RequestInit, 'body'> & {
   shareToken?: string;
   /** Adds If-Match for optimistic concurrency. */
   version?: number;
+  /** Maximum response bytes consumed before JSON parsing. */
+  responseMaxBytes?: number;
+  /** Shared mutable budget counting actual response body bytes across requests. */
+  responseBudget?: { remaining: number };
 };
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
@@ -79,7 +83,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   if (shareToken) headers.set('X-Share-Token', shareToken);
   if (options.version !== undefined) headers.set('If-Match', String(options.version));
 
-  const { shareToken: _shareToken, version: _version, body, ...init } = options;
+  const { shareToken: _shareToken, version: _version, responseMaxBytes, responseBudget, body, ...init } = options;
   const response = await fetch(`${API_ROOT}${path.startsWith('/') ? path : `/${path}`}`, {
     ...init,
     method,
@@ -93,7 +97,35 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     throw new ApiError(response.status, payload, translate(preferredLocale(), 'requestError'));
   }
   if (response.status === 204) return undefined as T;
+  if (responseMaxBytes !== undefined || responseBudget !== undefined) {
+    if (!response.body) throw new Error('Response body is empty');
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const cap = Math.min(responseMaxBytes ?? Infinity, responseBudget?.remaining ?? Infinity);
+        if (size + value.byteLength > cap) {
+          await reader.cancel();
+          throw new ResponseTooLargeError();
+        }
+        size += value.byteLength;
+        if (responseBudget) responseBudget.remaining -= value.byteLength;
+        chunks.push(value);
+      }
+    } finally { reader.releaseLock(); }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
+  }
   return await response.json() as T;
+}
+
+export class ResponseTooLargeError extends Error {
+  constructor() { super('Response exceeds the configured byte limit'); this.name = 'ResponseTooLargeError'; }
 }
 
 export type CursorPage<T> = { items: T[]; next_cursor: string | null };
@@ -138,14 +170,14 @@ export type ProjectAnalytics = {
 };
 
 export const conversationsApi = {
-  list(projectId: string, params: { cursor?: string | null; limit?: number; status?: ConversationStatus; q?: string; include_trash?: boolean } = {}) {
-    return apiRequest<CursorPage<ServerConversationSummary>>(`/projects/${encodeURIComponent(projectId)}/conversations${cursorParams(params)}`);
+  list(projectId: string, params: { cursor?: string | null; limit?: number; status?: ConversationStatus; q?: string; include_trash?: boolean } = {}, options?: { signal?: AbortSignal; responseMaxBytes?: number; responseBudget?: { remaining: number } }) {
+    return apiRequest<CursorPage<ServerConversationSummary>>(`/projects/${encodeURIComponent(projectId)}/conversations${cursorParams(params)}`, options);
   },
   create(projectId: string, data?: Record<string, unknown>) {
     return apiRequest<ServerConversation>(`/projects/${encodeURIComponent(projectId)}/conversations`, { method: 'POST', body: data ? { data } : {} });
   },
-  get(projectId: string, conversationId: string) {
-    return apiRequest<ServerConversation>(`/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}`);
+  get(projectId: string, conversationId: string, options?: { signal?: AbortSignal; responseMaxBytes?: number; responseBudget?: { remaining: number } }) {
+    return apiRequest<ServerConversation>(`/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}`, options);
   },
   acquireLease(projectId: string, conversationId: string, leaseToken?: string) {
     return apiRequest<{ lease_token: string; expires_at: string; version: number }>(`/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}/lease`, { method: 'POST', body: { lease_token: leaseToken ?? null } });

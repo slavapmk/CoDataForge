@@ -36,4 +36,25 @@ describe('scanServerDuplicates', () => {
     expect(get).not.toHaveBeenCalled();
     expect(progress).not.toHaveBeenCalled();
   });
+
+  it('passes the abort signal and a byte cap to each in-flight request', async () => {
+    list.mockResolvedValueOnce({ items: [{ id: 'a', project_id: 'p' }], next_cursor: null });
+    get.mockImplementationOnce((_project: string, _id: string, options: { signal?: AbortSignal; responseBudget?: { remaining: number } }) => {
+      expect(options.signal?.aborted).toBe(false);
+      expect(options.responseBudget?.remaining).toBeGreaterThan(0);
+      return new Promise((_resolve, reject) => options.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+    });
+    const controller = new AbortController();
+    const scan = scanServerDuplicates('p', vi.fn(), controller.signal);
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.abort();
+    await expect(scan).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('marks a capped record response as incomplete', async () => {
+    list.mockResolvedValueOnce({ items: [{ id: 'a', project_id: 'p' }], next_cursor: null });
+    get.mockRejectedValueOnce(Object.assign(new Error('capped'), { name: 'ResponseTooLargeError' }));
+    await expect(scanServerDuplicates('p', vi.fn())).resolves.toMatchObject({ scanned: 0, incomplete: true, limit: 'bytes', groups: [] });
+  });
 });

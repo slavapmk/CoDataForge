@@ -6,7 +6,6 @@ export type ServerScanResult = { groups: ServerDuplicate[]; scanned: number; inc
 export const SERVER_SCAN_MAX_RECORDS = 10_000;
 export const SERVER_SCAN_MAX_BYTES = 32 * 1024 * 1024;
 const PAGE_SIZE = 100;
-const CONCURRENCY = 4;
 
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
@@ -47,60 +46,59 @@ export async function scanServerDuplicates(
   onProgress: (progress: ServerScanProgress) => void,
   signal?: AbortSignal,
 ): Promise<ServerScanResult> {
-  const index = new Map<string, string[]>();
+  const index = new Map<string, Array<{ id: string; serialized: string; preview: string }>>();
   const groups = new Map<string, ServerDuplicate>();
   let cursor: string | null = null;
   let loaded = 0;
   let total = 0;
-  let bytes = 0;
+  const byteBudget = { remaining: SERVER_SCAN_MAX_BYTES };
   let limit: ServerScanResult['limit'];
 
   do {
     checkActive(signal);
-    const page = await conversationsApi.list(projectId, { cursor, limit: PAGE_SIZE });
+    let page;
+    try {
+      page = await conversationsApi.list(projectId, { cursor, limit: PAGE_SIZE }, { signal, responseBudget: byteBudget });
+    } catch (error) {
+      checkActive(signal);
+      if (error instanceof Error && error.name === 'ResponseTooLargeError') { limit = 'bytes'; break; }
+      throw error;
+    }
     checkActive(signal);
     const summaries = page.items.filter((item) => item.project_id === projectId);
     total += summaries.length;
     onProgress({ loaded, total });
 
-    for (let start = 0; start < summaries.length; start += CONCURRENCY) {
+    for (const summary of summaries) {
       checkActive(signal);
-      const batch = summaries.slice(start, start + CONCURRENCY);
-      const records = await Promise.all(batch.map((summary) => conversationsApi.get(projectId, summary.id)));
-      checkActive(signal);
-      for (const record of records) {
+      if (loaded >= SERVER_SCAN_MAX_RECORDS) { limit = 'records'; break; }
+      let record;
+      try {
+        record = await conversationsApi.get(projectId, summary.id, { signal, responseBudget: byteBudget });
+      } catch (error) {
         checkActive(signal);
-        if (loaded >= SERVER_SCAN_MAX_RECORDS) { limit = 'records'; break; }
-        const serialized = stableJson(record.data);
-        const recordBytes = serialized.length * 2;
-        if (bytes + recordBytes > SERVER_SCAN_MAX_BYTES) { limit = 'bytes'; break; }
-        bytes += recordBytes;
+        if (error instanceof Error && error.name === 'ResponseTooLargeError') { limit = 'bytes'; break; }
+        throw error;
+      }
+      checkActive(signal);
+      const serialized = stableJson(record.data);
         const key = fingerprint(serialized);
         const candidates = index.get(key) ?? [];
         let matched: ServerDuplicate | undefined;
-        let candidateLimitReached = false;
-        for (const candidateId of candidates) {
+        for (const candidate of candidates) {
           checkActive(signal);
-          const candidate = await conversationsApi.get(projectId, candidateId);
-          checkActive(signal);
-          const candidateSerialized = stableJson(candidate.data);
-          const candidateBytes = candidateSerialized.length * 2;
-          if (bytes + candidateBytes > SERVER_SCAN_MAX_BYTES) { limit = 'bytes'; candidateLimitReached = true; break; }
-          bytes += candidateBytes;
-          if (candidateSerialized === serialized) {
-            matched = [...groups.values()].find((group) => group.ids.includes(candidateId));
+          if (candidate.serialized === serialized) {
+            matched = [...groups.values()].find((group) => group.ids.includes(candidate.id));
             if (!matched) {
-              matched = { ids: [candidateId], preview: preview(candidate.data) };
-              groups.set(candidateId, matched);
+              matched = { ids: [candidate.id], preview: candidate.preview };
+              groups.set(candidate.id, matched);
             }
             break;
           }
         }
-        if (candidateLimitReached) break;
         if (matched) matched.ids.push(record.id);
-        else index.set(key, [...candidates, record.id]);
-        loaded++;
-      }
+        else index.set(key, [...candidates, { id: record.id, serialized, preview: preview(record.data) }]);
+      loaded++;
       onProgress({ loaded, total });
       if (limit) break;
     }
