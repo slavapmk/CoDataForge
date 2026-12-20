@@ -616,6 +616,7 @@ components:
         report:
           type: object
           properties:
+            imported: {type: [integer, 'null'], minimum: 0, description: Number of successfully imported rows; omitted by older jobs}
             error_count: {type: integer, minimum: 0}
             errors:
               type: array

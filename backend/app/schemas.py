@@ -260,6 +260,7 @@ class JobInlineError(BaseModel):
 
 
 class JobReportOut(BaseModel):
+    imported: int | None = None
     error_count: int = 0
     errors: list[JobInlineError] = Field(default_factory=list)
     warnings: list[JobWarning] = Field(default_factory=list)

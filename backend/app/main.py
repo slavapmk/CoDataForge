@@ -1375,7 +1375,7 @@ def download_job_report(job_id: str, share_token: str | None = Header(default=No
     def report_stream():
         offset = 0
         first = True
-        yield '{"error_count":'
+        yield '{'
         while True:
             with SessionLocal() as stream_db:
                 current_job = stream_db.get(BackgroundJob, job_id)
@@ -1387,7 +1387,9 @@ def download_job_report(job_id: str, share_token: str | None = Header(default=No
                 batch = stream_db.scalars(select(JobReportError).where(JobReportError.job_id == job_id).order_by(JobReportError.row_number).offset(offset).limit(500)).all()
                 serialized = [{"row": item.row_number, "code": item.code, "message": item.message} for item in batch]
             if first:
-                yield str(count) + ',"errors":['
+                imported = (current_job.report or {}).get("imported")
+                summary = (f'"imported":{int(imported)},' if isinstance(imported, int) and imported >= 0 else "")
+                yield summary + '"error_count":' + str(count) + ',"errors":['
                 first = False
             for item in serialized:
                 if offset:
@@ -1397,7 +1399,12 @@ def download_job_report(job_id: str, share_token: str | None = Header(default=No
             if offset >= count or not serialized:
                 break
         if first:
-            yield "0,\"errors\":["
+            current_job = None
+            with SessionLocal() as stream_db:
+                current_job = stream_db.get(BackgroundJob, job_id)
+                imported = (current_job.report or {}).get("imported") if current_job else None
+            summary = (f'"imported":{int(imported)},' if isinstance(imported, int) and imported >= 0 else "")
+            yield summary + '"error_count":0,"errors":['
         yield "]}"
 
     return StreamingResponse(report_stream(), media_type="application/json", headers={"Content-Disposition": f'attachment; filename="{job_id}-report.json"'})
