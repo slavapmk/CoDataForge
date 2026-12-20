@@ -15,11 +15,14 @@ import { PasteImport } from '@/components/import/PasteImport';
 import { HfImport } from '@/components/import/HfImport';
 import { DocumentImport } from '@/components/import/DocumentImport';
 import { preferredLocale, translate } from '@/lib/locale';
+import { ImportReports } from '@/components/import/ImportReports';
+import { useAuthUserId } from '@/components/auth/AuthGate';
 
 type ImportTab = 'file' | 'paste' | 'hf' | 'document';
 
 export function ImportPage() {
   const locale = preferredLocale();
+  const userId = useAuthUserId();
   const { projectId } = useParams<{ projectId: string }>();
   const [tab, setTab] = useState<ImportTab>('file');
   const [doc, setDoc] = useState<{ text: string; title: string } | null>(null);
@@ -66,6 +69,8 @@ export function ImportPage() {
             {translate(locale, 'importServerSubtitle')}
           </p>
         </header>
+
+        <ImportReports key={`${userId}:${projectId}`} userId={userId} projectId={projectId} />
 
         <Tabs
           value={tab}
