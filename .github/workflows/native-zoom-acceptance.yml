@@ -1,0 +1,89 @@
+name: Native browser zoom acceptance
+
+on:
+  push:
+    branches: [task/native-zoom-acceptance]
+
+permissions:
+  contents: read
+
+jobs:
+  native-zoom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require reviewed branch and product base
+        shell: bash
+        run: |
+          test "$GITHUB_REF_NAME" = 'task/native-zoom-acceptance'
+          test "$(git rev-parse origin/main)" = 'a6fae3397e3ca38c8b7260f6fe361771e9a196ea'
+          actual="$(git diff --name-status a6fae3397e3ca38c8b7260f6fe361771e9a196ea...HEAD)"
+          expected="$(printf 'A\t.github/workflows/native-zoom-acceptance.yml\nA\tfrontend/scripts/native-zoom-acceptance.mjs')"
+          test "$actual" = "$expected"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.14.0
+      - name: Install desktop keyboard utility and test client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes xdotool
+          npm install --prefix /tmp/cdf-native-zoom --no-save playwright@1.52.0
+      - name: Start disposable local Compose stack
+        shell: bash
+        run: |
+          printf '%s\n' \
+            'POSTGRES_DB=codataforge' \
+            'POSTGRES_USER=codataforge' \
+            'POSTGRES_PASSWORD=native-zoom-disposable-only' \
+            'CDF_DATABASE_URL=postgresql+psycopg://codataforge:native-zoom-disposable-only@db:5432/codataforge' \
+            'CDF_COOKIE_SECURE=false' \
+            'CDF_BOOTSTRAP_ADMIN_ENABLED=false' \
+            'APP_PORT=8080' > .env
+          docker compose -p cdf-native-zoom -f docker-compose.yaml up --build -d --wait
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/api/v1/health >/dev/null && curl --fail --silent http://127.0.0.1:8080/app.html | grep -F 'id="root"' >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo 'FAIL app-ready'
+          exit 1
+      - name: Start sandboxed desktop Chrome under Xvfb
+        shell: bash
+        run: |
+          if [ "$(id -u)" -eq 0 ]; then echo 'NOT RUN sandbox precondition'; exit 1; fi
+          command -v google-chrome >/dev/null || { echo 'NOT RUN hosted Chrome missing'; exit 1; }
+          command -v Xvfb >/dev/null || { echo 'NOT RUN Xvfb missing'; exit 1; }
+          setsid Xvfb :99 -screen 0 1920x1200x24 -nolisten tcp >/tmp/cdf-xvfb.log 2>&1 &
+          echo $! >/tmp/cdf-xvfb.pid
+          for attempt in $(seq 1 30); do
+            if DISPLAY=:99 xdotool getdisplaygeometry >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          DISPLAY=:99 xdotool getdisplaygeometry >/dev/null 2>&1 || { echo 'NOT RUN Xvfb display unavailable'; exit 1; }
+          DISPLAY=:99 setsid google-chrome --ozone-platform=x11 --no-first-run --user-data-dir=/tmp/cdf-native-zoom-profile --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --window-size=1440,1000 http://127.0.0.1:8080/app.html >/tmp/cdf-chrome.log 2>&1 &
+          echo $! >/tmp/cdf-chrome.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:9222/json/version >/dev/null && DISPLAY=:99 xdotool search --onlyvisible --name 'CoDataForge' >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          echo 'NOT RUN normal sandboxed Chrome did not become ready'
+          exit 1
+      - name: Verify native 200 percent zoom on product screens
+        shell: bash
+        run: node frontend/scripts/native-zoom-acceptance.mjs
+        env:
+          DISPLAY: :99
+          CDF_PLAYWRIGHT_MODULE: /tmp/cdf-native-zoom/node_modules/playwright
+      - name: Stop isolated browser and Compose stack
+        if: always()
+        shell: bash
+        run: |
+          for file in /tmp/cdf-chrome.pid /tmp/cdf-xvfb.pid; do
+            if [ -f "$file" ]; then pid="$(cat "$file")"; kill -- "-$pid" >/dev/null 2>&1 || true; fi
+          done
+          rm -rf /tmp/cdf-native-zoom-profile
+          rm -f /tmp/cdf-chrome.pid /tmp/cdf-xvfb.pid /tmp/cdf-chrome.log /tmp/cdf-xvfb.log
+          docker compose -p cdf-native-zoom -f docker-compose.yaml down --volumes --remove-orphans
