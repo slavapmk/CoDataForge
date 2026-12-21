@@ -2,7 +2,7 @@
 
 ## Scope and evidence
 
-Assessment target: public GitHub `main` at `9a4b6c98f5add9a713961b363372c409c3f85dfb` (`Verify TRL exports and use conservative SFT starter defaults`), fetched from `https://github.com/slavapmk/CoDataForge.git` for this docs-only review. Earlier entries below remain historical evidence at their named commits and are not silently attributed to this target. `WORK_STATUS.md` includes newer published evidence and distinguishes local reviewed candidates from published code and checks that were not run. The member interface was subsequently published as [`87fb975`](https://github.com/slavapmk/CoDataForge/commit/87fb975a2110bed94e73d1612df1f0582221b57a), with the same Git tree as the accepted member candidate. The separate Docker run is linked below.
+Assessment target: public GitHub `main` at [`47b21053b6405dc2e507669eb33c21610f826d9b`](https://github.com/slavapmk/CoDataForge/commit/47b21053b6405dc2e507669eb33c21610f826d9b), tree `c2c7da10a427897dbe70b0196e6dbb3536d72dce`. Earlier evidence stays tied to its named source or test branch. The two browser runs below used isolated test commits whose product files match the respective published commits; the test workflows are not on main.
 
 Evidence labels:
 
@@ -56,13 +56,18 @@ The detailed user prompts are local inputs, not committed repository artifacts. 
 
 The committed frontend lockfile is `frontend/pnpm-lock.yaml`; frontend package metadata is `frontend/package.json`. Backend runtime dependencies are declared as ranges in `backend/requirements.txt`, with no committed Python lockfile found in this checkout. `THIRD_PARTY_NOTICES.md` records scanner-derived versions, SPDX identifiers and notices for its dated snapshots, and identifies package-specific texts under `LICENSES/`. Treat the frontend lockfile as the dependency version authority and the notices as a recorded scanner snapshot, not as proof about the currently running/redistributed image. Re-run an inventory against the exact built artifacts and include OS/base-image packages before making a production image BOM or image-license claim. Review the recorded `psycopg` / `psycopg-binary` LGPL-3.0-only obligation before redistribution.
 
+## Browser supplements on isolated test branches
+
+- [Shared editor, run 50691174180](https://github.com/slavapmk/CoDataForge/actions/runs/50691174180): **LIVE** Chromium/Docker/PostgreSQL on isolated `0a5bec8af0128095f05e05eced0dd38d85a7b868` (product equals published `c018f93ddb9cf3a5a1a9ba52643b39dc19ea8693`). Permitted edit link, open/select a draft, save and reopen; API-confirmed persistence, ordinary owner save/reopen and guest read. The separate editor job passed 27 tests.
+- [Account lifecycle, run 50700117925](https://github.com/slavapmk/CoDataForge/actions/runs/50700117925): **LIVE** Chromium/Docker/PostgreSQL on isolated `5a9bf8623b2ca2dd39a9c8091a19d778c48a63b2` (product equals published `47b21053b6405dc2e507669eb33c21610f826d9b`). Login/password changes with fresh sign-in and Editor retained; self-deletion with co-owner becoming Owner; first-time administrator sign-in and setup; orphan assignment and restoration from Server trash; assigned owner reopening the restored project after fresh sign-in. Two AuthGate tests and TypeScript checking passed. Registration/project/membership setup used ordinary synthetic API fixtures, not browser UI checks. No deployment or external TLS.
+
 ## Decision
 
-**Acceptance is not complete.** Published-source evidence now includes 549 responsive browser assertions, named native zoom checks limited to landing/unauthenticated shell, owner create/role/transfer/trash/restore paths, and TRL structural/data preprocessing checks. The separately reviewed co-owner UI is on `main`. [One separate Compose run](https://github.com/slavapmk/CoDataForge/actions/runs/50674839437) established isolated start/restart/restore; external HTTPS and deployment remain untested. The later local HTTPS/account, project succession and GRPO CPU data checks cover named flows. Model generation, full training/GPU, internal native 200% zoom and broader error, role, recovery and deployment acceptance remain open. Do not combine these statuses into a release-ready claim.
+**Acceptance is not complete.** Published-source evidence now includes 549 responsive browser assertions, named native zoom checks limited to landing/unauthenticated shell, owner create/role/transfer/trash/restore paths, and TRL structural/data preprocessing checks. The separately reviewed co-owner UI is on `main`. [One separate Compose run](https://github.com/slavapmk/CoDataForge/actions/runs/50674839437) established isolated start/restart/restore; external HTTPS and deployment remain untested. The later local HTTPS/account, project succession and GRPO CPU data checks cover named flows. Model generation, full training/GPU, internal native 200% zoom and broader error, role, recovery and deployment acceptance remain open. Do not combine these statuses into a release-ready claim. The two browser supplements above close the named positive share and account UI cases only; they do not cover broader role/error cases or deployment, and do not close the exact image license/BOM inventory.
 
 ## Sources
 
-- Public target commit: [`9a4b6c98f5add9a713961b363372c409c3f85dfb`](https://github.com/slavapmk/CoDataForge/commit/9a4b6c98f5add9a713961b363372c409c3f85dfb)
+- Public assessment target: [`47b21053b6405dc2e507669eb33c21610f826d9b`](https://github.com/slavapmk/CoDataForge/commit/47b21053b6405dc2e507669eb33c21610f826d9b)
 - Responsive browser evidence commit: [`d601f1f`](https://github.com/slavapmk/CoDataForge/commit/d601f1f)
 - Companion evidence journal: [`WORK_STATUS.md`](../WORK_STATUS.md)
 - [`THIRD_PARTY_NOTICES.md`](https://github.com/slavapmk/CoDataForge/blob/9a4b6c98f5add9a713961b363372c409c3f85dfb/THIRD_PARTY_NOTICES.md)
