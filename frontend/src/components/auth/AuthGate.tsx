@@ -33,6 +33,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const visibleError = error?.kind === 'api'
     ? translateApiError(locale, error.code, translate(locale, 'requestError'))
     : error ? translate(locale, error.key) : '';
+  const effectiveMode: Mode = session?.authenticated && session.user?.must_change_credentials ? 'bootstrap' : mode;
 
   useEffect(() => {
     let active = true;
@@ -111,8 +112,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     const login = String(form.get('login') ?? '').trim();
     const password = String(form.get('password') ?? '');
     try {
-      if (mode === 'login') acceptSession(await authApi.login(login, password));
-      else if (mode === 'register') {
+      if (effectiveMode === 'login') acceptSession(await authApi.login(login, password));
+      else if (effectiveMode === 'register') {
         acceptSession(await authApi.register(login, password, locale));
       } else {
         const currentLogin = String(form.get('currentLogin') ?? '').trim();
@@ -137,11 +138,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (loading) return <div className="grid min-h-screen place-items-center text-sm text-ink-dim">{translate(locale, 'connecting')}</div>;
   if (session?.authenticated && session.user) {
-    if (session.user.must_change_credentials) return <AuthCard mode="bootstrap" locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
+    if (effectiveMode === 'bootstrap') return <AuthCard mode={effectiveMode} locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
     return <AuthUserContext.Provider value={session.user.id}><AuthSessionContext.Provider value={session.session_id}><AuthControlsContext.Provider value={{ login: session.user.login, locale, changeLocale, logout }}>{children}</AuthControlsContext.Provider></AuthSessionContext.Provider></AuthUserContext.Provider>;
   }
   if (hasActiveShareToken() && !isShareLoginRequired()) return <>{children}</>;
-  return <AuthCard mode={mode === 'bootstrap' ? 'login' : mode} locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
+  return <AuthCard mode={effectiveMode === 'bootstrap' ? 'login' : effectiveMode} locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
 }
 
 function AuthCard({ mode, locale, onLocaleChange, onModeChange, online, error, busy, onSubmit }: {
@@ -155,7 +156,7 @@ function AuthCard({ mode, locale, onLocaleChange, onModeChange, online, error, b
       {bootstrap && <><Label htmlFor="currentLogin">{t('temporaryLogin')}</Label><Input id="currentLogin" name="currentLogin" autoComplete="username" required /></>}
       {bootstrap && <div className="mt-3"><Label htmlFor="currentPassword">{t('temporaryPassword')}</Label><Input id="currentPassword" name="currentPassword" type="password" autoComplete="current-password" required /></div>}
       <div className="mt-3"><Label htmlFor="login">{t(bootstrap ? 'newLogin' : 'login')}</Label><Input id="login" name="login" autoComplete="username" required minLength={2} /></div>
-      <div className="mt-3"><Label htmlFor="password">{t(bootstrap ? 'newPassword' : 'password')}</Label><Input id="password" name="password" type="password" autoComplete={bootstrap || mode === 'register' ? 'new-password' : 'current-password'} required minLength={bootstrap ? 12 : 8} /></div>
+      <div className="mt-3"><Label htmlFor="password">{t(bootstrap ? 'newPassword' : 'password')}</Label><Input id="password" name="password" type="password" autoComplete={bootstrap || mode === 'register' ? 'new-password' : 'current-password'} required minLength={bootstrap ? 12 : mode === 'register' ? 8 : undefined} /></div>
       {bootstrap && <div className="mt-3"><Label htmlFor="confirmPassword">{t('confirmPassword')}</Label><Input id="confirmPassword" name="confirmPassword" type="password" autoComplete="new-password" required minLength={12} /></div>}
       {!online && <p role="status" className="mt-3 rounded border border-hairline bg-surface p-2 text-sm text-ink-dim">{t('unavailable')}</p>}
       {error && <p role="alert" aria-live="assertive" className="mt-3 rounded border border-danger/40 bg-danger/10 p-2 text-sm text-danger">{error}</p>}
