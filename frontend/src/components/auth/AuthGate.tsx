@@ -33,6 +33,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const visibleError = error?.kind === 'api'
     ? translateApiError(locale, error.code, translate(locale, 'requestError'))
     : error ? translate(locale, error.key) : '';
+  const effectiveMode: Mode = session?.authenticated && session.user?.must_change_credentials ? 'bootstrap' : mode;
 
   useEffect(() => {
     let active = true;
@@ -111,8 +112,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     const login = String(form.get('login') ?? '').trim();
     const password = String(form.get('password') ?? '');
     try {
-      if (mode === 'login') acceptSession(await authApi.login(login, password));
-      else if (mode === 'register') {
+      if (effectiveMode === 'login') acceptSession(await authApi.login(login, password));
+      else if (effectiveMode === 'register') {
         acceptSession(await authApi.register(login, password, locale));
       } else {
         const currentLogin = String(form.get('currentLogin') ?? '').trim();
@@ -137,11 +138,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (loading) return <div className="grid min-h-screen place-items-center text-sm text-ink-dim">{translate(locale, 'connecting')}</div>;
   if (session?.authenticated && session.user) {
-    if (session.user.must_change_credentials) return <AuthCard mode="bootstrap" locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
+    if (effectiveMode === 'bootstrap') return <AuthCard mode={effectiveMode} locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
     return <AuthUserContext.Provider value={session.user.id}><AuthSessionContext.Provider value={session.session_id}><AuthControlsContext.Provider value={{ login: session.user.login, locale, changeLocale, logout }}>{children}</AuthControlsContext.Provider></AuthSessionContext.Provider></AuthUserContext.Provider>;
   }
   if (hasActiveShareToken() && !isShareLoginRequired()) return <>{children}</>;
-  return <AuthCard mode={mode === 'bootstrap' ? 'login' : mode} locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
+  return <AuthCard mode={effectiveMode === 'bootstrap' ? 'login' : effectiveMode} locale={locale} onLocaleChange={changeLocale} online={online} onModeChange={setMode} error={visibleError} busy={busy} onSubmit={submit} />;
 }
 
 function AuthCard({ mode, locale, onLocaleChange, onModeChange, online, error, busy, onSubmit }: {

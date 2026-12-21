@@ -11,6 +11,11 @@ const bootstrapRequired: AuthResult = {
   user: { id: 'fixture-user', login: 'fixture-admin', role: 'admin', must_change_credentials: true },
   session_id: 'fixture-session', csrf_token: 'fixture-csrf',
 };
+const regularSession: AuthResult = {
+  authenticated: true,
+  user: { id: 'fixture-user', login: 'fixture-admin', role: 'admin', must_change_credentials: false },
+  session_id: 'fixture-session-2', csrf_token: 'fixture-csrf-2',
+};
 
 describe('AuthGate password form rules', () => {
   let root: Root | undefined;
@@ -30,8 +35,9 @@ describe('AuthGate password form rules', () => {
     return host;
   }
 
-  it('submits an existing short temporary password through normal login and opens bootstrap', async () => {
+  it('uses bootstrap credentials after temporary login even while local mode remains login', async () => {
     const login = vi.spyOn(authApi, 'login').mockResolvedValue(bootstrapRequired);
+    const bootstrapCredentials = vi.spyOn(authApi, 'bootstrapCredentials').mockResolvedValue(regularSession);
     const view = await mount(unauthenticated);
     view.querySelector<HTMLInputElement>('#login')!.value = 'fixture-admin';
     const password = view.querySelector<HTMLInputElement>('#password')!;
@@ -46,6 +52,19 @@ describe('AuthGate password form rules', () => {
     expect(login).toHaveBeenCalledWith('fixture-admin', 'abcde');
     expect(view.querySelector<HTMLInputElement>('#currentLogin')).not.toBeNull();
     expect(view.querySelector<HTMLInputElement>('#password')!.minLength).toBe(12);
+
+    view.querySelector<HTMLInputElement>('#currentLogin')!.value = 'fixture-admin';
+    view.querySelector<HTMLInputElement>('#currentPassword')!.value = 'abcde';
+    view.querySelector<HTMLInputElement>('#login')!.value = 'fixture-owner';
+    view.querySelector<HTMLInputElement>('#password')!.value = 'a-long-fixture-password';
+    view.querySelector<HTMLInputElement>('#confirmPassword')!.value = 'a-long-fixture-password';
+    await act(async () => {
+      view.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(bootstrapCredentials).toHaveBeenCalledWith('fixture-admin', 'abcde', 'fixture-owner', 'a-long-fixture-password');
+    expect(view.textContent).toContain('App');
+    expect(view.querySelector('form')).toBeNull();
   });
 
   it('keeps the new-password minimum on registration', async () => {

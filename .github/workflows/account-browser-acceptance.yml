@@ -94,5 +94,5 @@ jobs:
       - name: Run first-login regression and typecheck
         working-directory: frontend
         run: |
-          pnpm exec vitest run src/components/auth/AuthGate.test.tsx
+          pnpm exec vitest run src/components/auth/AuthGate.test.ts
           pnpm exec tsc --noEmit
