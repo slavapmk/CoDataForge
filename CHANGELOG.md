@@ -14,7 +14,7 @@ First prepared release candidate for the 2.0.0 application line. This is a candi
 
 ### Known validation limits
 
-The candidate build and cloud RC checks have not been run. The repository evidence does not establish production deployment or external HTTPS, the complete role/error/zoom matrix, or exact license and distributed bundle reconciliation. The existing image inventory covers only specified isolated images. No model generation or training/GPU run is evidenced; these are not release gates for the editor unless a future release scope explicitly includes them.
+The exact candidate build and cloud smoke checks passed; see [the verification record](docs/releases/2.0.0-rc.1.md) for scope, source and build identifiers. The repository evidence does not establish production deployment or external HTTPS, the complete role/error/zoom matrix, or exact license and distributed bundle reconciliation. The existing image inventory covers only specified isolated images. No model generation or training/GPU run is evidenced; these are not release gates for the editor unless a future release scope explicitly includes them.
 
 ## Unreleased
 

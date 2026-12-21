@@ -20,7 +20,7 @@ An RC is ready for cloud review when all of the following are true:
 4. Review known acceptance gaps against [the acceptance matrix](acceptance-matrix.md). Label the RC accurately: the recorded checks cover selected normal flows and configurations; production and external HTTPS, the full role/error/zoom matrix, and exact license/bundle reconciliation are not established by the current evidence.
 5. Publish the candidate for review only after the checks and evidence are attached to that exact build. Do not treat an RC as stable or production-ready by default.
 
-For this prepared `2.0.0-rc.1`, the package metadata and changelog entry are present, but the candidate build, CI run, artifact digests, and cloud checks have not been recorded. Therefore this is a prepared review artifact, not a validated or ready-to-deploy RC. Release coordination may tag or publish only after reviewing the exact diff and arranging the cloud checks above.
+For `2.0.0-rc.1`, [the verification record](releases/2.0.0-rc.1.md) identifies the checked candidate, isolated CI run and build digests. The annotated tag was prepared for that commit and not published to GitHub at verification time. This evidence is not a stable release or authorization to deploy.
 
 ## Stable release: definition of done
 
