@@ -1,0 +1,73 @@
+name: CoDataForge 2.0.0-rc.1 verification
+
+on:
+  push:
+    branches: [task/release-2.0.0-rc.1]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.14.0
+      - name: Confirm release-candidate package metadata
+        run: node -e 'if (require("./package.json").version !== "2.0.0-rc.1") process.exit(1); console.log("RC_VERSION=2.0.0-rc.1")'
+      - name: Restore frozen dependencies
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.1 --activate
+          pnpm install --frozen-lockfile
+      - name: Run the full frontend tests
+        run: pnpm test
+      - name: Typecheck, build and identify frontend files
+        run: |
+          set -euo pipefail
+          pnpm build
+          test -s dist/app.html
+          test -s dist/index.html
+          digest="$(cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f1)"
+          printf 'RC_FRONTEND_FILE_MANIFEST_SHA256=%s\n' "$digest"
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Start the isolated candidate stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .env <<'EOF'
+          POSTGRES_DB=codataforge
+          POSTGRES_USER=codataforge
+          POSTGRES_PASSWORD=cdf-rc-disposable-only
+          CDF_DATABASE_URL=postgresql+psycopg://codataforge:cdf-rc-disposable-only@db:5432/codataforge
+          CDF_COOKIE_SECURE=false
+          CDF_BOOTSTRAP_ADMIN_ENABLED=false
+          APP_PORT=8080
+          EOF
+          docker compose -p cdf-rc -f docker-compose.yaml up --build --detach --wait
+          curl --fail --silent http://127.0.0.1:8080/api/v1/health >/dev/null
+          curl --fail --silent http://127.0.0.1:8080/app.html | grep -F 'id="root"' >/dev/null
+          docker compose -p cdf-rc -f docker-compose.yaml exec -T db pg_isready -U codataforge -d codataforge
+          for service in api worker frontend; do
+            id="$(docker image inspect --format '{{.Id}}' "cdf-rc-${service}")"
+            [[ "$id" =~ ^sha256:[a-f0-9]{64}$ ]]
+            printf 'RC_IMAGE_%s=%s\n' "$service" "$id"
+          done
+          printf '%s\n' 'PASS RC loopback UI, API and PostgreSQL'
+      - name: Stop the isolated stack
+        if: always()
+        run: docker compose -p cdf-rc -f docker-compose.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true
